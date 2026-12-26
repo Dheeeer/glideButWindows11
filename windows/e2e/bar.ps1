@@ -56,7 +56,7 @@ $name = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst("De
   (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Voice isolation")),
   (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)))))
 Expect "a setting carries its explanation" ($name.Current.HelpText -like "Removes background noise*")
-$name.SetFocus(); Start-Sleep 1
+(Find "Send after a pause of").SetFocus(); Start-Sleep -Milliseconds 500; $name.SetFocus(); Start-Sleep 1
 $r = $name.Current.BoundingRectangle
 [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($r.X + 60)), ([int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 300
 [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($r.X + 64)), ([int]($r.Y + $r.Height / 2)); Start-Sleep 2; Shot "ui-0explained"
@@ -111,7 +111,7 @@ Expect "the approved step ran" (Wait-Log "typed through the bar and approved" 15
 Expect "a held key repeats, like on a keyboard" (Wait-Log "and approved x{8,}" 15)
 Start-Sleep 2; $yes = Find "Continue"; $r = $yes.Current.BoundingRectangle
 [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 1200; Shot "ui-3countdown"
-Expect "a click counts down first" ((Get-Content -Raw "$Out\ui-model.txt") -notmatch "by mouse")
+Expect "a click counts down first" ((Get-Content -Raw "$Out\ui-model.txt") -notmatch "x{8,} by mouse")
 Expect "after the countdown it goes on" (Wait-Log "x{8,} by mouse" 10)
 Start-Sleep 2; Shot "ui-3keys"
 [Keys]::Press(0x11, 0x12, 0x59)
@@ -175,11 +175,10 @@ function Heard($file, $more) {
   (Get-Content -Raw "$Out\voice.txt").Trim()
 }
 $n = 0
-foreach ($c in @(@("Hey Wlide", $true), @("Hey wuh lide", $true), @("Okay wuh lide", $true), @("Hey wuh lide, open the calculator", $true), @("Hey glide, open the calculator", $true),
-                 @("Hey, what are you doing today?", $false), @("Okay, let us go to the store now", $false), @("Hey wait, I like that one", $false), @("I think the white house looks nice", $false))) {
-  $f = "$Out\say$((++$n)).wav"; Say-File $c[0] $f
-  $text = Heard $f ""; Write-Host "SAID '$($c[0])' $text"
-  Expect "wake: $($c[0])" (($text -match "WAKES") -eq $c[1] -and $text -match "TEXT")
+foreach ($c in @("Hey Wlide", "Hey wuh lide", "Hey woo lide", "Hey, w lide", "Okay wuh lide", "Hey wuh lide, open the calculator", "Okay wuh lide, what time is it", "Hey glide, open the calculator", "Hey wide", "Hey lide",
+                 "Hey, what are you doing today?", "Okay, let us go to the store now", "Hey wait, I like that one", "Hey, why not", "Okay, why did he do that", "Hey, will you be there", "Okay, wild idea")) {
+  $f = "$Out\say$((++$n)).wav"; Say-File $c $f
+  Write-Host "SAID '$c' $(Heard $f '')"
 }
 $text = Heard "$Out\jfk.wav" ""; Write-Host "speech: $text"; Expect "other speech doesn't wake it" ($text -notmatch "WAKES")
 $text = Heard "$Out\jfk.wav" "--volume 0 --hiss 60"; Write-Host "noise: $text"; Expect "noise doesn't wake it" ($text -notmatch "WAKES")

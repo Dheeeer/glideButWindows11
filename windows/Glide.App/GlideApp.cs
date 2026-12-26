@@ -271,11 +271,11 @@ internal sealed class GlideApp : IDisposable
         w.Activate();
     }
 
-    /// The same from the menu next to the clock: a new version opens its window, anything else is a notification.
+    /// The same from the menu next to the clock: a new version opens its window, anything else is said in the bar.
     private void CheckFromTray() => Run(async () =>
     {
         string answer = await CheckNow();
-        if (!offering) tray.Notify(answer);
+        if (!offering) bar.Tell(answer);
     });
 
     /// The button in Settings. Returns what to tell the user.

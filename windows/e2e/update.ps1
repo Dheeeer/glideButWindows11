@@ -59,7 +59,8 @@ if ($item) { Click-On $item }
 Expect "it offers the skipped version again" ($null -ne (Wait-For "Update and restart" 15))
 Press (Find "Remind me later"); Start-Sleep 1
 Set-Content "$site\latest.json" (@{ tag_name = "v$old"; body = ""; assets = @() } | ConvertTo-Json)
-Tray-Menu; if ($item = Find "Check for updates") { Click-On $item }; Start-Sleep 2; Shot "ui-7newest"
+Tray-Menu; if ($item = Find "Check for updates") { Click-On $item }
+Expect "with no newer version it says so" ($null -ne (Wait-For "You have the newest version." 6)); Shot "ui-7newest"
 Stop-Process $p -Force; Start-Sleep 1
 
 # A program that isn't what it claims is never installed.

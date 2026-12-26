@@ -247,6 +247,17 @@ internal sealed class CommandBar : Window, IAgentUI
         }
     }
 
+    /// A short message that goes away by itself.
+    public void Tell(string text)
+    {
+        if (Busy) return;
+        if (!IsVisible) { minimized = true; ReturnFromMinimized(); }
+        (notice, noticeUntil) = (Brand.T(text), Environment.TickCount64 + 7000);
+        Refresh();
+    }
+    private string? notice;
+    private long noticeUntil;
+
     public void NoteStopRequested() => stopRequested = true;
 
     // ---- IAgentUI
@@ -449,6 +460,7 @@ internal sealed class CommandBar : Window, IAgentUI
     {
         if (Busy) elapsed.Text = Elapsed();
         if (escapeArmed && Environment.TickCount64 - lastEscape > 1000) { escapeArmed = false; Refresh(); }
+        if (notice is not null && Environment.TickCount64 > noticeUntil) { notice = null; if (outcome == Outcome.None) Collapse(); else Refresh(); }
         if (outcome != Outcome.None && !card.IsMouseOver && !IsActive && !listening)
         {
             finishedSecondsLeft -= tick.Interval.TotalSeconds;
@@ -465,9 +477,11 @@ internal sealed class CommandBar : Window, IAgentUI
     private void ShowModelMenu()
     {
         var menu = new ContextMenu { PlacementTarget = model, Placement = PlacementMode.Bottom };
-        bool showHidden = false;
+        bool showHidden = false, refilling = false;
         void Fill()
         {
+            menu.Focusable = true;
+            if (menu.IsOpen) menu.Focus(); // removing the item that has the keyboard would close the menu
             menu.Items.Clear();
             string current = CurrentModel?.Invoke() ?? "";
             var sections = ModelMenu?.Invoke() ?? [];
@@ -500,7 +514,17 @@ internal sealed class CommandBar : Window, IAgentUI
             more.Click += (_, _) => OnOpenSettings?.Invoke();
             menu.Items.Add(more);
         }
-        void Later() => Dispatcher.BeginInvoke(Fill); // not while the clicked item is still handling its click
+        // Not while the clicked item is still handling its click. If the menu closes over it, it opens again.
+        void Later()
+        {
+            refilling = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                Fill();
+                Dispatcher.BeginInvoke(() => { refilling = false; if (!menu.IsOpen) menu.IsOpen = true; }, DispatcherPriority.Input);
+            });
+        }
+        menu.Closed += (_, _) => { if (refilling) Log.Info("bar", "The AI menu closed while it changed"); };
 
         // A company's name, with the eye on the far right that hides it or shows it again.
         MenuItem Company(ModelMenuSection s)
@@ -537,7 +561,7 @@ internal sealed class CommandBar : Window, IAgentUI
     {
         if (card is null || footer is null) return;
         bool typing = field.Text.Length > 0, focused = IsActive, showsVoice = listening;
-        bool open = focused || typing || Busy || showsVoice || HasPendingConfirmation || error is not null || outcome != Outcome.None;
+        bool open = focused || typing || Busy || showsVoice || HasPendingConfirmation || error is not null || outcome != Outcome.None || notice is not null;
         bool hover = card.IsMouseOver;
 
         card.Background = Theme.Surface;
@@ -556,7 +580,7 @@ internal sealed class CommandBar : Window, IAgentUI
 
         // While a task runs the headline shows the step; focusing the bar swaps it for the field, to steer.
         string? head = chosen is { } answer ? $"{(answer ? "Going on" : "Cancelled. Going on")} in {secondsLeft}…" : HasPendingConfirmation ? $"{Brand.Name} needs your OK" : showsVoice ? transcript ?? "Listening…" : Busy ? escapeArmed ? "Esc again to stop" : BusyHeadline()
-            : outcome == Outcome.Done ? "Done" : outcome == Outcome.Stopped ? "Stopped" : error is not null ? "Something went wrong" : null;
+            : outcome == Outcome.Done ? "Done" : outcome == Outcome.Stopped ? "Stopped" : error is not null ? "Something went wrong" : notice;
         answers.Visibility = Vis(chosen is null);
         bool showField = chosen is null && (typing || (focused && !showsVoice) || head is null);
         if (escapeArmed && !typing) showField = false;

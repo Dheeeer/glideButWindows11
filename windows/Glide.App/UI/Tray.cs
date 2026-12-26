@@ -44,9 +44,6 @@ internal sealed class Tray : IDisposable
     /// Listening for the wake phrases: shown, because the microphone is on.
     public bool Waiting { set { listening = value; Update(); } }
 
-    /// A Windows notification.
-    public void Notify(string text) => icon.ShowBalloonTip(5000, Brand.Name, Brand.T(text), ToolTipIcon.Info);
-
     private void Update()
     {
         icon.Icon = working ? busy : listening ? waiting : idle;

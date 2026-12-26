@@ -423,8 +423,12 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             var (samples, speech, _) = chain.Process(piece);
             cut.Add(samples, speech);
             if (cut.TakeFinished() is not { } finished) continue;
-            string text = await v.Transcribe(finished, wake ? WakePhrases.Defaults : null);
-            parts.Add(!wake ? text : WakePhrases.CommandAfter(text, WakePhrases.Defaults) is { } command ? $"{text} => WAKES <{command}>" : $"{text} => ignored");
+            if (!wake) { parts.Add(await v.Transcribe(finished)); continue; }
+            foreach (var hint in new IReadOnlyList<string>?[] { null, ["Wlide"], WakePhrases.Defaults })
+            {
+                string text = await v.Transcribe(finished, hint);
+                parts.Add(WakePhrases.CommandAfter(text, WakePhrases.Defaults) is { } command ? $"{text} => WAKES <{command}>" : $"{text} => ignored");
+            }
         }
         return (denoiser is null ? "(no noise removal) " : "") + string.Join(" | ", parts);
     }
