@@ -487,6 +487,8 @@ public sealed class SettingsWindow : Window
                 free.Children.Add(b);
             }
         }
+        // The message and the suggestions sit below the button, often past the window's edge.
+        void Reveal() => Dispatcher.BeginInvoke(() => free.BringIntoView(), System.Windows.Threading.DispatcherPriority.Background);
         void Try(Shortcut s)
         {
             string? problem = s.Problem() ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
@@ -494,12 +496,14 @@ public sealed class SettingsWindow : Window
             Stop();
             status.Text = problem ?? $"{s.DisplayName} is free, and now opens Glide.";
             Offer();
+            Reveal();
         }
         change = Button(settings.HotKey.DisplayName, "Change shortcut", () =>
         {
             if (recorder is not null) { Stop(); return; }
             change.Content = "Press the keys you want…";
             status.Text = "Hold Ctrl, Alt, Shift or the Windows key and press another key. Esc cancels.";
+            Reveal();
             recorder = new ShortcutRecorder(
                 held => { if (recorder is not null) change.Content = held == 0 ? "Press the keys you want…" : new Shortcut(held, 0).DisplayName.Replace("Key0", "…"); },
                 s => { if (s is { } pressed) Try(pressed); else { Stop(); status.Text = "Not changed."; } });
