@@ -15,6 +15,12 @@ public readonly record struct Shortcut(uint Modifiers, uint Vk)
         new(Ctrl | Alt, 0x78), new(Ctrl | Shift, 0x78), new(Ctrl | Alt | Shift, 'G'), new(Win | Alt, 'G'), new(0, 0x78),
     ];
 
+    /// The same for the shortcut that starts voice.
+    public static readonly IReadOnlyList<Shortcut> VoiceSuggestions =
+    [
+        new(Ctrl | Alt, 'V'), new(Ctrl | Alt, 'M'), new(Ctrl | Alt, 'T'), new(Ctrl | Alt | Shift, 'V'), new(Ctrl | Shift, 0x79), new(Ctrl | Alt, 0x79), new(Ctrl | Alt | Shift, 'M'), new(0, 0x79),
+    ];
+
     private static string? KeyName(uint vk)
     {
         if (vk == 0x20) return "Space";

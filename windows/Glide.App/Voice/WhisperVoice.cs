@@ -19,7 +19,7 @@ internal sealed record VoiceOptions(string Language, double PauseSeconds, string
 /// downloaded once. Audio stays in memory and only ever goes to that local process.
 internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
 {
-    private const int Rate = 16_000, MaxSeconds = 28, PreRoll = Rate * 3 / 10;
+    private const int Rate = 16_000, MaxSeconds = 28, SilenceLimit = 12, PreRoll = Rate * 3 / 10;
 
     // SHA-1 of the official files, from whisper.cpp's models/README.md.
     private static readonly Dictionary<string, (string Sha1, int Megabytes)> Models = new()
@@ -45,6 +45,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     public Action<string>? OnUtterance { get; set; }
     public Action<string?>? OnPartial { get; set; }
     public Action<double>? OnLevel { get; set; }
+    public Action? OnSilence { get; set; }
     public Action<string>? OnError { get; set; }
 
     public async Task Start()
@@ -59,6 +60,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             if (mine != session || !IsListening) return;
             OnLevel?.Invoke(segmenter.Add(samples));
             if (segmenter.TakeFinished() is { } speech) Send(speech, mine);
+            else if (segmenter.SilentSeconds > SilenceLimit) OnSilence?.Invoke();
         }));
         current = segmenter;
         bool ready = await (preparing ??= Prepare());
@@ -256,6 +258,8 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         private double noise = 0.004;
         private int speechStart = -1, lastSpeech, loud;
         private short[]? finished;
+        private long silent;
+        public double SilentSeconds => (double)silent / Rate;
 
         /// Returns the level for the meter, 0 to 1.
         public double Add(short[] samples)
@@ -264,11 +268,13 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             foreach (short s in samples) sum += (double)s * s;
             double rms = Math.Sqrt(sum / Math.Max(1, samples.Length)) / 32768;
             audio.AddRange(samples);
+            silent += samples.Length;
             bool speech = rms > Math.Max(0.010, noise * 3);
             if (!speech) noise = Math.Clamp(noise * 0.95 + rms * 0.05, 0.0005, 0.03);
             if (speech)
             {
                 loud++;
+                silent = 0;
                 if (speechStart < 0) speechStart = Math.Max(0, audio.Count - samples.Length - PreRoll);
                 lastSpeech = audio.Count;
             }

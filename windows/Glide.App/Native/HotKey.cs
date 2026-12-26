@@ -9,11 +9,13 @@ internal sealed class HotKey : IDisposable
 {
     private readonly HwndSource source;
     public bool Registered { get; }
-    /// The shortcut Glide holds right now, if any.
-    public static Shortcut? Held { get; private set; }
+    private readonly Shortcut shortcut;
+    /// The shortcuts Glide holds right now.
+    private static readonly HashSet<Shortcut> Held = [];
 
     public HotKey(Shortcut shortcut, Action pressed)
     {
+        this.shortcut = shortcut;
         source = new HwndSource(new HwndSourceParameters("Glide shortcut") { ParentWindow = -3, Width = 0, Height = 0, WindowStyle = 0 }); // HWND_MESSAGE
         source.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
@@ -21,20 +23,25 @@ internal sealed class HotKey : IDisposable
             return 0;
         });
         Registered = Win32.RegisterHotKey(source.Handle, 1, shortcut.Modifiers | 0x4000, shortcut.Vk); // MOD_NOREPEAT
-        Held = Registered ? shortcut : null;
+        if (Registered) Held.Add(shortcut);
     }
 
     /// Whether Windows would give Glide this shortcut now: it tries, and lets go again. Apps that watch the keyboard
     /// themselves instead of registering with Windows (AutoHotkey scripts, some game overlays) can't be detected.
     public static bool IsFree(Shortcut s)
     {
-        if (s == Held) return true;
+        if (Held.Contains(s)) return true;
         if (!Win32.RegisterHotKey(0, 0x4711, s.Modifiers | 0x4000, s.Vk)) return false;
         Win32.UnregisterHotKey(0, 0x4711);
         return true;
     }
 
-    public void Dispose() { Win32.UnregisterHotKey(source.Handle, 1); Held = null; source.Dispose(); }
+    public void Dispose()
+    {
+        Win32.UnregisterHotKey(source.Handle, 1);
+        if (Registered) Held.Remove(shortcut);
+        source.Dispose();
+    }
 }
 
 /// Listens for the next key combination. It sees keys before other apps' shortcuts do and keeps them from firing, so

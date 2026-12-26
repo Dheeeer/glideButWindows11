@@ -36,7 +36,7 @@ $held = [Keys]::RegisterHotKey([IntPtr]::Zero, 77, 3, 0x4A); Write-Host "holding
 $cfg = "$env:LOCALAPPDATA\Glide\settings.json"
 Set-Content $cfg '{"hideFromScreenCapture": false}'
 $app = Start-Process $Glide -PassThru; Start-Sleep 7
-$button = Find "Change shortcut"
+$button = Find "Change typing shortcut"
 Expect "the shortcut button is in Settings" ($null -ne $button)
 $button.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() 2>$null
 $button.SetFocus(); Start-Sleep -Milliseconds 500
@@ -46,6 +46,11 @@ Expect "a taken shortcut is refused" ($null -ne (Find "Ctrl+Alt+J is used by ano
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500
 [Keys]::Press(0x11, 0x10, 0x78); Start-Sleep 2; Shot "ui-0set"
 Expect "a free shortcut is saved" ((Get-Content -Raw $cfg) -match "Ctrl\+Shift\+F9|Ctrl\\u002BShift\\u002BF9")
+Expect "a talking shortcut was picked" ((Get-Content -Raw $cfg) -match '"voiceHotKey":\s*"Ctrl')
+$button = Find "Change talking shortcut"
+$button.SetFocus(); $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500
+[Keys]::Press(0x11, 0x10, 0x78); Start-Sleep 1; Shot "ui-0both"
+Expect "both shortcuts can't be the same" ($null -ne (Find "Ctrl+Shift+F9 is already your shortcut for typing. Try another one."))
 Expect "Glide holds the new shortcut" (-not [Keys]::RegisterHotKey([IntPtr]::Zero, 78, 6, 0x78))
 Stop-Process $app -Force; Start-Sleep 1
 
@@ -60,6 +65,9 @@ $server = Start-Process python -ArgumentList "`"$PSScriptRoot\fake_model.py`" 81
 $app = Start-Process $Glide -PassThru; Start-Sleep 6
 Start-Process notepad; Start-Sleep 3
 Shot "ui-1rest"
+
+[Keys]::Press(0x11, 0x12, 0x4B); Start-Sleep 2; Shot "ui-1voice"    # Ctrl+Alt+K talks; this machine has no microphone
+Expect "the talking shortcut starts the microphone" ($null -ne (Find "No microphone found. Plug one in, or check Settings > Privacy & security > Microphone."))
 
 [Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1          # Ctrl+Alt+G, a shortcut of our own
 [Keys]::Text("write something for me now"); Start-Sleep -Milliseconds 400; Shot "ui-2typed"

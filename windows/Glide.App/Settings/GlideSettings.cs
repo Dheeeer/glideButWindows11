@@ -118,6 +118,7 @@ public sealed partial class GlideSettings
     private double voiceCommitPause = 0.7;
     private bool speakReplies, keepDrawings = true, pauseOnUserInput = true, instantCommands = true, hideFromScreenCapture = true, hasCompletedSetup;
     private Shortcut hotKey = Shortcut.Default;
+    private Shortcut? voiceHotKey;
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
@@ -161,7 +162,10 @@ public sealed partial class GlideSettings
     /// "tiny", "base" or "small".
     public string VoiceModel { get => voiceModel; set => Set(ref voiceModel, value); }
     public bool SpeakReplies { get => speakReplies; set => Set(ref speakReplies, value); }
+    /// Opens the bar to type.
     public Shortcut HotKey { get => hotKey; set => Set(ref hotKey, value); }
+    /// Opens the bar listening. Null until Glide has picked a free one at first start.
+    public Shortcut? VoiceHotKey { get => voiceHotKey; set => Set(ref voiceHotKey, value); }
     /// Keep drawings on screen after a task finishes.
     public bool KeepDrawings { get => keepDrawings; set => Set(ref keepDrawings, value); }
     public bool PauseOnUserInput { get => pauseOnUserInput; set => Set(ref pauseOnUserInput, value); }
@@ -381,6 +385,7 @@ public sealed partial class GlideSettings
         voiceModel = Value("voiceModel", voiceModel);
         speakReplies = Value("speakReplies", speakReplies);
         hotKey = Shortcut.Parse(Value("hotKey", "")) ?? hotKey;
+        voiceHotKey = Shortcut.Parse(Value("voiceHotKey", ""));
         keepDrawings = Value("keepDrawings", keepDrawings);
         pauseOnUserInput = Value("pauseOnUserInput", pauseOnUserInput);
         instantCommands = Value("instantCommands", instantCommands);
@@ -401,7 +406,7 @@ public sealed partial class GlideSettings
             ["model"] = model, ["effort"] = effort, ["mouseSpeed"] = mouseSpeed.ToString(), ["screenshotPolicy"] = screenshotPolicy.ToString(),
             ["screenshotWidth"] = screenshotWidth, ["maxStepsPerTask"] = maxStepsPerTask, ["customInstructions"] = customInstructions,
             ["claudePath"] = claudePath, ["voiceLanguage"] = voiceLanguage, ["voiceCommitPause"] = voiceCommitPause, ["voiceModel"] = voiceModel,
-            ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["keepDrawings"] = keepDrawings,
+            ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
             ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(),
             ["providerBaseURLs"] = Object(baseUrls), ["providerImageModes"] = Object(imageModes), ["providerModels"] = Object(providerModels),

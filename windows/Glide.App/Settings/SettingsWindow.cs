@@ -107,7 +107,7 @@ public sealed class SettingsWindow : Window
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock { Text = "Welcome to Glide", FontSize = 24, FontWeight = FontWeights.SemiBold });
         panel.Children.Add(Note("Glide lets an AI model use your PC with you. Type or talk; it clicks, types and points things out while you watch."));
-        panel.Children.Add(Note($"Press {settings.HotKey.DisplayName} anywhere to open Glide. Press Esc twice to stop it. Pick an AI below to get started."));
+        panel.Children.Add(Note($"Press {settings.HotKey.DisplayName} anywhere to type to Glide{(settings.VoiceHotKey is { } talk ? $", or {talk.DisplayName} to talk" : "")}. Press Esc twice to stop it. Pick an AI below to get started."));
         var border = new Border { Child = panel, Padding = new(16), Margin = new(0, 8, 0, 0), CornerRadius = new(8), BorderThickness = new(1) };
         border.SetResourceReference(Border.BorderBrushProperty, "ControlElevationBorderBrush");
         border.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
@@ -462,25 +462,27 @@ public sealed class SettingsWindow : Window
     private void BuildApp(Panel body)
     {
         body.Children.Add(Header("App"));
-        Row(body, "Shortcut", ShortcutPicker());
+        Row(body, "Type to Glide", ShortcutPicker("Change typing shortcut", "opens Glide to type", Shortcut.Suggestions, () => settings.HotKey, s => settings.HotKey = s, () => settings.VoiceHotKey, "talking"));
+        Row(body, "Talk to Glide", ShortcutPicker("Change talking shortcut", "opens Glide listening", Shortcut.VoiceSuggestions, () => settings.VoiceHotKey, s => settings.VoiceHotKey = s, () => settings.HotKey, "typing"));
         Row(body, "", Check("Start with Windows", settings.StartWithWindows, v => settings.StartWithWindows = v));
         Row(body, "", Check("Hide Glide from screenshots and screen sharing", settings.HideFromScreenCapture, v => settings.HideFromScreenCapture = v));
     }
 
     /// Shows the shortcut, records a new one, and offers ones that are free.
-    private UIElement ShortcutPicker()
+    private UIElement ShortcutPicker(string name, string does, IReadOnlyList<Shortcut> suggestions, Func<Shortcut?> get, Action<Shortcut> set, Func<Shortcut?> other, string otherUse)
     {
+        string Shown() => get()?.DisplayName ?? "Not set";
         var status = Note("");
         System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
         var free = new WrapPanel();
         ShortcutRecorder? recorder = null;
         Button change = null!;
 
-        void Stop() { recorder?.Dispose(); recorder = null; change.Content = settings.HotKey.DisplayName; }
+        void Stop() { recorder?.Dispose(); recorder = null; change.Content = Shown(); }
         void Offer()
         {
             free.Children.Clear();
-            foreach (var s in Shortcut.Suggestions.Where(s => s != settings.HotKey && s.Problem() is null && HotKey.IsFree(s)).Take(3))
+            foreach (var s in suggestions.Where(s => s != get() && s != other() && s.Problem() is null && HotKey.IsFree(s)).Take(3))
             {
                 var b = Button(s.DisplayName, "Use " + s.DisplayName, () => Try(s));
                 b.Margin = new Thickness(0, 6, 8, 0);
@@ -491,14 +493,14 @@ public sealed class SettingsWindow : Window
         void Reveal() => Dispatcher.BeginInvoke(() => free.BringIntoView(), System.Windows.Threading.DispatcherPriority.Background);
         void Try(Shortcut s)
         {
-            string? problem = s.Problem() ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
-            if (problem is null) settings.HotKey = s;
+            string? problem = s.Problem() ?? (s == other() ? $"{s.DisplayName} is already your shortcut for {otherUse}. Try another one." : null) ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
+            if (problem is null) set(s);
             Stop();
-            status.Text = problem ?? $"{s.DisplayName} is free, and now opens Glide.";
+            status.Text = problem ?? $"{s.DisplayName} is free, and now {does}.";
             Offer();
             Reveal();
         }
-        change = Button(settings.HotKey.DisplayName, "Change shortcut", () =>
+        change = Button(Shown(), name, () =>
         {
             if (recorder is not null) { Stop(); return; }
             change.Content = "Press the keys you want…";
@@ -512,7 +514,7 @@ public sealed class SettingsWindow : Window
         change.HorizontalAlignment = HorizontalAlignment.Left;
         Deactivated += (_, _) => { if (recorder is not null) Stop(); };
         Closed += (_, _) => Stop();
-        status.Text = HotKey.IsFree(settings.HotKey) ? "Click to set your own." : $"{settings.HotKey.DisplayName} is used by another app. Click to set your own, or pick a free one:";
+        status.Text = get() is { } now && !HotKey.IsFree(now) ? $"{now.DisplayName} is used by another app. Click to set your own, or pick a free one:" : "Click to set your own.";
         Offer();
         return Stack(change, status, free);
     }

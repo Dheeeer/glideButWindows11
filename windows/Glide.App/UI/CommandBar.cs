@@ -166,6 +166,13 @@ internal sealed class CommandBar : Window, IAgentUI
         Refresh();
     }
 
+    /// Shows the bar without giving it the keyboard.
+    public void ShowForVoice()
+    {
+        minimized = minimizedBeforeReturn = false;
+        ShowBar();
+    }
+
     public void ShowBar()
     {
         if (!IsVisible)

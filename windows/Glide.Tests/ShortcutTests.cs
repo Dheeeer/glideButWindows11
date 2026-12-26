@@ -33,6 +33,7 @@ public sealed class ShortcutTests
             Check.True(bad.Problem() is not null, bad.DisplayName);
         foreach (var good in new Shortcut[] { new(C | A, 'G'), new(0, 0x78), new(C, 0x20), new(C | S, 'C'), new(A, 'G'), new(W | A, 'G'), new(S, 0x78), Shortcut.Default })
             Check.True(good.Problem() is null, $"{good.DisplayName}: {good.Problem()}");
-        Check.True(Shortcut.Suggestions.All(s => s.Problem() is null));
+        Check.True(Shortcut.Suggestions.Concat(Shortcut.VoiceSuggestions).All(s => s.Problem() is null));
+        Check.False(Shortcut.Suggestions.Intersect(Shortcut.VoiceSuggestions).Any());
     }
 }

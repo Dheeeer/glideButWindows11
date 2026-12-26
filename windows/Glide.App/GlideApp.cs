@@ -20,9 +20,9 @@ internal sealed class GlideApp : IDisposable
     private CommandBar bar = null!;
     private Overlay overlay = null!;
     private Tray tray = null!;
-    private HotKey? hotKey;
-    private Shortcut registeredHotKey;
-    private string? shortcutProblem;
+    /// The two system-wide shortcuts: one to type, one to talk.
+    private sealed class Binding { public HotKey? Key; public Shortcut? Shortcut; public string? Problem; }
+    private readonly Binding typing = new(), talking = new();
     private UserActivityMonitor activity = null!;
     private IVoice voice = null!;
     private ReplySpeaker speaker = null!;
@@ -67,6 +67,7 @@ internal sealed class GlideApp : IDisposable
         voice.OnPartial = bar.SetTranscript;
         voice.OnLevel = bar.SetLevel;
         voice.OnUtterance = t => { bar.SetTranscript(null); Submit(t, InputSource.Voice); };
+        voice.OnSilence = () => { voice.StopAndCommit(); bar.SetListening(false); };
         voice.OnError = m => { bar.SetListening(false); bar.AgentError(m); };
 
         settingsDelay.Tick += (_, _) => { settingsDelay.Stop(); ApplySettings(); };
@@ -76,7 +77,8 @@ internal sealed class GlideApp : IDisposable
         session.IsBusy = () => agent.Phase.IsBusy;
         drawingsFade.Tick += (_, _) => { drawingsFade.Stop(); overlay.ClearAnnotations(); };
 
-        RegisterHotKey();
+        settings.VoiceHotKey ??= Shortcut.VoiceSuggestions.FirstOrDefault(s => s != settings.HotKey && Native.HotKey.IsFree(s), Shortcut.VoiceSuggestions[0]);
+        RegisterHotKeys();
         ShowModel();
         _ = executor.Launcher.Prewarm();
         if (!hidden) bar.ShowBar();
@@ -134,6 +136,14 @@ internal sealed class GlideApp : IDisposable
         if (phase.Kind == AgentPhaseKind.Error) _ = RefreshHint();
     }
 
+    /// The talking shortcut: shows the bar and listens; pressed again, sends what you said and stops listening. The
+    /// bar doesn't take the keyboard, so your app stays in front.
+    private void VoiceShortcut()
+    {
+        if (!voice.IsListening) bar.ShowForVoice();
+        ToggleVoice();
+    }
+
     private void ToggleVoice()
     {
         if (voice.IsListening)
@@ -179,22 +189,32 @@ internal sealed class GlideApp : IDisposable
     private void ApplySettings()
     {
         activity.PauseOnInput = settings.PauseOnUserInput;
-        if (settings.HotKey != registeredHotKey) RegisterHotKey();
+        RegisterHotKeys();
         Theme.MakeAuxiliary(bar, false, settings.HideFromScreenCapture);
         ShowModel();
         agent.SettingsChanged();
         _ = RefreshHint();
     }
 
-    private void RegisterHotKey()
+    private void RegisterHotKeys()
     {
-        hotKey?.Dispose();
-        registeredHotKey = settings.HotKey;
-        hotKey = new HotKey(settings.HotKey, ToggleBar);
+        // Both go before either comes back, so the two can be swapped.
+        if (typing.Shortcut != settings.HotKey) Release(typing);
+        if (talking.Shortcut != settings.VoiceHotKey) Release(talking);
+        Hold(typing, settings.HotKey, ToggleBar);
+        Hold(talking, settings.VoiceHotKey, VoiceShortcut);
         tray.HotKey = settings.HotKey.DisplayName;
-        if (shortcutProblem is not null) bar.ClearError(shortcutProblem);
-        shortcutProblem = hotKey.Registered ? null : $"The shortcut {settings.HotKey.DisplayName} is used by another app. Set another one in Settings, under App.";
-        if (shortcutProblem is not null) bar.AgentError(shortcutProblem);
+
+        static void Release(Binding b) { b.Key?.Dispose(); b.Key = null; b.Shortcut = null; }
+        void Hold(Binding b, Shortcut? s, Action pressed)
+        {
+            if (b.Key is not null || s is not { } shortcut) return;
+            b.Shortcut = shortcut;
+            b.Key = new HotKey(shortcut, pressed);
+            if (b.Problem is not null) bar.ClearError(b.Problem);
+            b.Problem = b.Key.Registered ? null : $"The shortcut {shortcut.DisplayName} is used by another app. Set another one in Settings, under App.";
+            if (b.Problem is not null) bar.AgentError(b.Problem);
+        }
     }
 
     private void ShowModel()
@@ -259,7 +279,8 @@ internal sealed class GlideApp : IDisposable
         voice?.Dispose();
         speaker?.Stop();
         session?.Shutdown();
-        hotKey?.Dispose();
+        typing.Key?.Dispose();
+        talking.Key?.Dispose();
         tray?.Dispose();
     }
 

@@ -23,7 +23,9 @@ public sealed class GlideSettingsTests : IDisposable
         s.Effort = "high";
         s.Effort = "high";
         Check.Equal(1, changes);
+        Check.True(s.VoiceHotKey is null);
         s.HotKey = new Shortcut(Shortcut.Ctrl | Shortcut.Alt, 'G');
+        s.VoiceHotKey = new Shortcut(0, 0x79);
         s.BarAnchor = BarAnchor.Right;
         s.CustomInstructions = "Be \"brief\"\n";
         s.VoiceCommitPause = 1.2;
@@ -34,6 +36,7 @@ public sealed class GlideSettingsTests : IDisposable
         var t = new GlideSettings(Path_);
         Check.Equal("high", t.Effort);
         Check.Equal(new Shortcut(Shortcut.Ctrl | Shortcut.Alt, 'G'), t.HotKey);
+        Check.Equal<Shortcut?>(new Shortcut(0, 0x79), t.VoiceHotKey);
         Check.Equal(BarAnchor.Right, t.BarAnchor);
         Check.Equal("Be \"brief\"\n", t.CustomInstructions);
         Check.Equal(1.2, t.VoiceCommitPause);
