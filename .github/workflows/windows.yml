@@ -108,7 +108,7 @@ jobs:
   # Publishes the version in windows/Directory.Build.props once, when it isn't on the Releases page yet: that is what
   # installed copies of Wlide look at. To release, raise the version and describe it in windows/CHANGELOG.md.
   release:
-    if: false
+    if: github.event_name == 'push' && github.ref == 'refs/heads/windows-port'
     needs: build
     runs-on: windows-latest
     permissions:
