@@ -33,7 +33,7 @@ internal static partial class Brand
     {
         try
         {
-            if (File.Exists(IconFile)) { Image = Read(IconFile); HasOwnIcon = true; }
+            if (File.Exists(IconFile)) { Image = Read(IconFile); HasOwnIcon = true; if (!File.Exists(ShortcutIcon)) WriteIco(Image); }
         }
         catch (Exception e) { Log.Info("brand", "Couldn't read the icon: " + e.Message); }
         SetName(name);

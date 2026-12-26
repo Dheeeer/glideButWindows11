@@ -40,7 +40,11 @@ $i = New-Object System.Drawing.Bitmap 256, 256; $g = [System.Drawing.Graphics]::
 $app = Start-Process $Glide -PassThru; Start-Sleep 7
 Shot "ui-0name"
 Expect "the name is used in the bar and windows" (($null -ne (Find "Ask Jarvis")) -and ($null -ne (Find "Welcome to Jarvis")))
-$box = Find "Name"; $box.SetFocus()
+$box = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst("Descendants", (New-Object System.Windows.Automation.AndCondition(
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Name")),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $app.Id)),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))))
+$box.SetFocus()
 $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("Friday")
 (Find "Done").SetFocus(); Start-Sleep 2
 Expect "renaming applies right away" (($null -ne (Find "Ask Friday")) -and ($null -ne (Find "Welcome to Friday")))
