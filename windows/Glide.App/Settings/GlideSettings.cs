@@ -130,6 +130,8 @@ public sealed partial class GlideSettings
     private string appName = DefaultName;
     private bool explainSteps = true;
     private int savedTasks = 20;
+    private bool checkForUpdates = true;
+    private string skippedVersion = "";
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
@@ -191,6 +193,9 @@ public sealed partial class GlideSettings
     public bool ExplainSteps { get => explainSteps; set => Set(ref explainSteps, value); }
     /// How many tasks' thought processes are kept.
     public int SavedTasks { get => savedTasks; set => Set(ref savedTasks, Math.Clamp(value, 1, 500)); }
+    /// Look for a new version at every start.
+    public bool CheckForUpdates { get => checkForUpdates; set => Set(ref checkForUpdates, value); }
+    public string SkippedVersion { get => skippedVersion; set => Set(ref skippedVersion, value); }
     /// The user's own name for the app, shown everywhere in it.
     public string AppName { get => appName; set => Set(ref appName, value.Trim() is { Length: > 0 } n ? n[..Math.Min(n.Length, 30)] : DefaultName); }
     public BarAnchor BarAnchor { get => barAnchor; set => Set(ref barAnchor, value); }
@@ -419,6 +424,8 @@ public sealed partial class GlideSettings
         hasCompletedSetup = Value("hasCompletedSetup", hasCompletedSetup);
         barAnchor = Choice("barAnchor", barAnchor);
         explainSteps = Value("explainSteps", explainSteps);
+        checkForUpdates = Value("checkForUpdates", checkForUpdates);
+        skippedVersion = Value("skippedVersion", skippedVersion);
         if (Value("savedTasks", 0) is > 0 and <= 500 and var kept) savedTasks = kept;
         if (Value("appName", "").Trim() is { Length: > 0 and <= 30 } name) appName = name;
         Map("providerBaseURLs", baseUrls);
@@ -438,7 +445,7 @@ public sealed partial class GlideSettings
             ["afterCommand"] = afterCommand.ToString(), ["voiceIsolation"] = voiceIsolation, ["automaticVolume"] = automaticVolume,
             ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
-            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName, ["explainSteps"] = explainSteps, ["savedTasks"] = savedTasks,
+            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName, ["explainSteps"] = explainSteps, ["savedTasks"] = savedTasks, ["checkForUpdates"] = checkForUpdates, ["skippedVersion"] = skippedVersion,
             ["providerBaseURLs"] = Object(baseUrls), ["providerImageModes"] = Object(imageModes), ["providerModels"] = Object(providerModels),
         };
         AtomicFile.Write(path, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

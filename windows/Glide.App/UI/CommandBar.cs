@@ -490,7 +490,7 @@ internal sealed class CommandBar : Window, IAgentUI
         conversationScroll.Visibility = Vis(open && messages.Count > 0);
         conversationScroll.ScrollToEnd();
 
-        footer.Visibility = Vis(focused || Busy || (hint is not null && open));
+        footer.Visibility = Vis(focused || Busy || outcome != Outcome.None || (hint is not null && open));
         footnote.Text = (hint is null ? null : Brand.T(hint)) ?? (Busy ? "Esc twice stops the task" : "Enter to send, Ctrl+D to talk");
         footnote.Foreground = hint is null ? Theme.Muted : Theme.DangerText;
         ((TextBlock)model.Content).Text = modelName + "  ▾";

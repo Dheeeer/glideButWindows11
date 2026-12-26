@@ -9,15 +9,22 @@ internal static class Program
 {
     public static readonly string DataFolder = AppFolder.Path;
 
+    private const string InstanceName = @"Local\Wlide.SingleInstance";
+
     [STAThread]
     private static int Main(string[] args)
     {
         Win32.timeBeginPeriod(1); // smooth pointer movement and short waits
-        if (args.Any(a => a.StartsWith("--") && a != "--hidden")) return DebugCommands.Run(args);
+        int test = Array.IndexOf(args, "--update-source");
+        if (test >= 0 && test + 1 < args.Length) Updater.UseTestSource(args[test + 1]);
+        else if (args.Any(a => a.StartsWith("--") && a is not ("--hidden" or "--after-update" or "--update-failed"))) return DebugCommands.Run(args);
 
         // One Glide at a time: a second start just shows the bar of the first.
-        using var mutex = new Mutex(true, @"Local\Wlide.SingleInstance", out bool first);
+        var mutex = new Mutex(true, InstanceName, out bool first);
         using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Wlide.Show");
+        // After an update the old version is still closing down: take over from it.
+        if (!first && args.Any(a => a is "--after-update" or "--update-failed"))
+            try { first = mutex.WaitOne(15_000); } catch (AbandonedMutexException) { first = true; }
         if (!first) { showSignal.Set(); return 0; }
 
         StartLog();
@@ -28,12 +35,18 @@ internal static class Program
             e.Handled = true; // A drawing glitch must not take a running task down with it.
         };
         var glide = new GlideApp();
-        app.Startup += (_, _) => glide.Start(hidden: args.Contains("--hidden"));
+        app.Startup += (_, _) => {
+            glide.Start(hidden: args.Contains("--hidden"), updateFailed: args.Contains("--update-failed"));
+            Updater.ReportReady();
+            Updater.CleanUpLater();
+        };
         app.Exit += (_, _) => glide.Dispose();
         var wait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => app.Dispatcher.BeginInvoke(glide.ShowBar), null, -1, false);
         int code = app.Run();
         wait.Unregister(null);
-        GC.KeepAlive(mutex);
+        mutex.ReleaseMutex();
+        mutex.Dispose();
+        if (glide.UpdateFiles is { } files) Updater.InstallAndRestart(files);
         return code;
     }
 

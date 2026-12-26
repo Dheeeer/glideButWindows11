@@ -37,18 +37,18 @@ public sealed class SettingsWindow : Window
     /// Stops what the current controls started, before they are rebuilt or closed.
     private readonly List<Action> cleanups = [];
 
-    public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null) : this(settings, keys, voiceStatus, microphoneTest, false) { }
+    public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null, Func<Task<string>>? checkForUpdates = null) : this(settings, keys, voiceStatus, microphoneTest, checkForUpdates, false) { }
 
     /// Shows the first-run window: the settings with a short introduction on top.
-    public static SettingsWindow ShowSetup(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null)
+    public static SettingsWindow ShowSetup(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null, Func<Task<string>>? checkForUpdates = null)
     {
-        var window = new SettingsWindow(settings, keys, voiceStatus, microphoneTest, true);
+        var window = new SettingsWindow(settings, keys, voiceStatus, microphoneTest, checkForUpdates, true);
         window.Show();
         window.Activate();
         return window;
     }
 
-    private SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest, bool setup)
+    private SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest, Func<Task<string>>? checkForUpdates, bool setup)
     {
         (this.settings, this.keys) = (settings, keys);
 #pragma warning disable WPF0001
@@ -84,6 +84,7 @@ public sealed class SettingsWindow : Window
         BuildThoughts(body);
         BuildName(body);
         BuildApp(body);
+        BuildUpdates(body, checkForUpdates);
         }
         Build();
         Brand.Changed += Build;
@@ -564,6 +565,24 @@ public sealed class SettingsWindow : Window
             catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.IO.IOException or UnauthorizedAccessException) { status.Text = "Couldn't create the shortcut: " + e.Message; }
         });
         Row(body, "Icon", Stack(preview, buttons, status));
+    }
+
+    private void BuildUpdates(Panel body, Func<Task<string>>? checkNow)
+    {
+        body.Children.Add(Header("Updates"));
+        var status = Note("");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        Button button = null!;
+        button = Button("Check now", "Check for updates now", async () =>
+        {
+            button.IsEnabled = false;
+            status.Text = "Checking…";
+            status.Text = await checkNow!();
+            button.IsEnabled = true;
+        });
+        button.IsEnabled = checkNow is not null;
+        Row(body, "Version", Stack(new TextBlock { Text = Program.Version, Margin = new(0, 7, 0, 4) }, button, status, Link("All versions", new Uri(Updater.ReleasesPage))));
+        Row(body, "", Check("Check for updates when Wlide starts", settings.CheckForUpdates, v => settings.CheckForUpdates = v));
     }
 
     private void BuildApp(Panel body)

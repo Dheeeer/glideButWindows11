@@ -34,7 +34,11 @@ internal sealed class GlideApp : IDisposable
     private int hintCheck;
     private bool voiceFailed;
 
-    public void Start(bool hidden)
+    /// Set when the app closes to be replaced by a new version.
+    public string? UpdateFiles { get; private set; }
+    private bool offering;
+
+    public void Start(bool hidden, bool updateFailed)
     {
         settings = GlideSettings.Load();
         secrets = new SecretStore();
@@ -96,6 +100,8 @@ internal sealed class GlideApp : IDisposable
         _ = RefreshHint();
         agent.Prewarm();
         if (!settings.HasCompletedSetup) ShowSetup();
+        if (updateFailed) bar.AgentError("The new version didn't start, so Wlide went back to this one. You can keep using it.");
+        else if (settings.CheckForUpdates) Run(CheckAtStart);
     }
 
     public void ShowBar()
@@ -183,13 +189,60 @@ internal sealed class GlideApp : IDisposable
         });
     }
 
+    // ---- Updates
+
+    private async Task CheckAtStart()
+    {
+        await Task.Delay(3000); // starting up comes first
+        Updater.Release? release;
+        try { release = await Updater.Check(); }
+        catch (Exception e) { Log.Info("update", "Couldn't check: " + e.Message); return; } // offline, most likely
+        if (release is null || release.Version.ToString() == settings.SkippedVersion) return;
+        // Never in the middle of a task or the first setup.
+        while (agent.Phase.IsBusy || voice.IsListening || !settings.HasCompletedSetup) await Task.Delay(1000);
+        Offer(release);
+    }
+
+    private void Offer(Updater.Release release)
+    {
+        if (offering) return;
+        offering = true;
+        var w = new UpdateWindow(release);
+        w.Closed += (_, _) =>
+        {
+            offering = false;
+            if (w.Skipped) settings.SkippedVersion = release.Version.ToString();
+            if (w.NewFiles is null) return;
+            UpdateFiles = w.NewFiles;
+            System.Windows.Application.Current.Shutdown();
+        };
+        w.Show();
+        w.Activate();
+    }
+
+    /// The button in Settings. Returns what to tell the user.
+    private async Task<string> CheckNow()
+    {
+        try
+        {
+            if (await Updater.Check() is not { } release) return "You have the newest version.";
+            Offer(release);
+            return $"Version {release.Version} is available.";
+        }
+        catch (Exception e)
+        {
+            Log.Info("update", e.Message);
+            return "Couldn't reach GitHub. Check your internet connection and try again.";
+        }
+    }
+
     // ---- Settings
 
     private void ShowSettings()
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status, voice.Test);
+            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status, voice.Test, CheckNow);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
             Theme.PrepareLetThrough(settingsWindow, settings.HideFromScreenCapture);
             settingsWindow.Show();
@@ -212,7 +265,7 @@ internal sealed class GlideApp : IDisposable
 
     private void ShowSetup()
     {
-        var w = SettingsWindow.ShowSetup(settings, secrets, () => voice.Status, voice.Test);
+        var w = SettingsWindow.ShowSetup(settings, secrets, () => voice.Status, voice.Test, CheckNow);
         w.Closed += (_, _) =>
         {
             settings.HasCompletedSetup = true;
