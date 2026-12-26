@@ -232,6 +232,8 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
                 await PressChecked(k.Combos, ct);
                 break;
 
+            case GlideAction.Hold h: await HoldKeys(h, ct); break;
+
             case GlideAction.Open o: await Open(o, ct); break;
 
             case GlideAction.Wait w:
@@ -447,6 +449,21 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
             pending.Add(c);
         }
         await input.Press(pending, ct);
+        await Task.Delay(15, ct);
+    }
+
+    /// Lets go at once when the task stops, you take over, or another window comes to the front.
+    private async Task HoldKeys(GlideAction.Hold action, CancellationToken ct)
+    {
+        Announce(action, action.ShortDescription);
+        foreach (var c in action.Combos)
+            if (GuardedActions.KeyQuestion(c, FrontName()) is { } q) await RequireExactApproval(q, ct);
+        await PrepareKeyboard(ct);
+        foreach (var c in action.Combos.Where(LiveKeyCheck.IsGuarded)) await CheckLiveKey(c.Key, ct);
+        nint window = Win32.GetForegroundWindow();
+        string? stopped = await input.Hold(action.Combos, action.Milliseconds,
+            () => paused ? "the user took over" : Win32.GetForegroundWindow() is var now && now != 0 && now != window ? "another window came to the front" : null, ct);
+        if (stopped is not null) throw new Failed($"the keys were released early because {stopped}; look again");
         await Task.Delay(15, ct);
     }
 

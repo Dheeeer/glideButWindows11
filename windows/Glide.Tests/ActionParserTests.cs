@@ -57,6 +57,25 @@ public sealed class ActionParserTests
         Invalid("click #-1", "target");
     }
 
+    [Test] public void HoldTakesKeysAndATime()
+    {
+        GlideAction Hold(int ms, params KeyCombo[] c) => new GlideAction.Hold(c, ms);
+        foreach (var line in new[] { "hold w 2000", "hold W 2s", "hold w for 2 seconds", "hold key w 2000ms" }) Is(line, Hold(2000, K("w")));
+        Is("hold ctrl+w+space 1500", Hold(1500, K("w", Ctrl), K("space", Ctrl)));
+        Is("hold w a 700", Hold(700, K("w"), K("a")));
+        Is("hold shift 500", Hold(500, K("", Shift)));
+        Is("hold down 500", Hold(500, K("down")));
+        Is("hold 1 500", Hold(500, K("1")));
+        Is("hold w", Hold(1000, K("w")));
+        Is("hold w 99999", Hold(10_000, K("w")));
+        Invalid("hold", "needs a key");
+        Invalid("hold leftmouse 500", "keyboard keys");
+        Invalid("hold win+l 500", "Windows key");
+        Prose("Hold on, I will check.");
+        Check.Equal("Hold Ctrl+W+Space for 1.5 s", Hold(1500, K("w", Ctrl), K("space", Ctrl)).ShortDescription);
+        Check.Equal("Hold Shift for 0.5 s", Hold(500, K("", Shift)).ShortDescription);
+    }
+
     [Test] public void MoveDragAndScroll()
     {
         Is("move #4", new GlideAction.Move(El(4)));

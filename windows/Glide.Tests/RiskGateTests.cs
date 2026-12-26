@@ -79,6 +79,7 @@ public sealed class RiskGateTests
     {
         const string delete = "Delete the selected files?";
         Asks(delete, Key("delete"), Explorer());
+        Asks(delete, new GlideAction.Hold([new KeyCombo("delete")], 500), Explorer());
         Asks(delete, Key("d", KeyModifier.Control), Explorer());
         Asks(delete, Key("delete"), Notepad(), "File Explorer");
         Asks("Permanently delete the selected files (Shift+Delete)? They won't go to the Recycle Bin.", Key("delete", KeyModifier.Shift), Explorer());

@@ -35,6 +35,7 @@ After that, Wlide looks for a newer version each time it starts and offers to in
 - Windows blocks Wlide from operating apps that run as administrator, and the User Account Control prompt.
 - The checks for risky buttons recognize English labels only.
 - Games and apps without accessibility support need a model that can read screenshots.
+- In games it can hold keys (to walk, say), but it can't hold a mouse button, turn the view smoothly or react quickly.
 - Voice shows your words after each pause, not while you speak. The first use downloads a speech model (142 MB); your audio stays on the PC.
 - Voice isolation removes noise, not other people's voices.
 

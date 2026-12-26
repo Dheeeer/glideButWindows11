@@ -42,7 +42,9 @@ internal static class Program
         };
         app.Exit += (_, _) => glide.Dispose();
         var wait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => app.Dispatcher.BeginInvoke(glide.ShowBar), null, -1, false);
-        int code = app.Run();
+        int code;
+        try { code = app.Run(); }
+        finally { Actuation.InputController.ReleaseHeld(); }
         wait.Unregister(null);
         mutex.ReleaseMutex();
         mutex.Dispose();

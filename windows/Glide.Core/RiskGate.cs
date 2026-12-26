@@ -42,6 +42,7 @@ public static class RiskGate
             case GlideAction.TypeText t: return ForText(t.Text);
             case GlideAction.SetText t: return ForText(t.Text);
             case GlideAction.Key k: return ForKeys(k.Combos);
+            case GlideAction.Hold h: return ForKeys(h.Combos);
             default: return null;
         }
 

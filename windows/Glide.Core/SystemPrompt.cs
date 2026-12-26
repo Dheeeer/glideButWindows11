@@ -36,6 +36,7 @@ public static class SystemPrompt
         type "text"             type into the focused element. Use \n for Enter, \t for Tab. In chat apps Enter sends: use `key shift+enter` for a line break there
         set T "text"            replace the contents of a text field
         key ctrl+shift+t enter  press keys/shortcuts, left to right. Repeat with *N: `key tab*3`. Modifiers: ctrl, shift, alt, win (this is Windows: there is no cmd key)
+        hold w 2000             hold keys down for N milliseconds (at most 10000), then release them. Several at once: `hold ctrl+w+space 1500`. For games (walking, sneaking) and controls that need a long press; otherwise use `key`. Keyboard keys only, not mouse buttons
         open "Notepad"          launch or switch to an app; `open "https://…"` loads a page in the current browser tab (`key ctrl+t` first for a new tab); `open "ms-settings:display"` opens a Settings page
         wait 500                wait N milliseconds; rarely needed: open already waits for the app, and `look` shows a page load
         look                    end this batch and get a fresh <screen> (lines after it are not run). `look screenshot` also attaches a screenshot

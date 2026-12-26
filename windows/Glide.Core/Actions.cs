@@ -102,6 +102,14 @@ public abstract record GlideAction
         public bool Equals(Key? o) => o is not null && Combos.SequenceEqual(o.Combos);
         public override int GetHashCode() => Combos.Count;
     }
+    /// Keeps all the keys down together, then releases them. Each combo is one key with the shared modifiers; holding only
+    /// modifiers is one combo without a key.
+    public sealed record Hold(IReadOnlyList<KeyCombo> Combos, int Milliseconds) : GlideAction
+    {
+        public const int Max = 10_000;
+        public bool Equals(Hold? o) => o is not null && Milliseconds == o.Milliseconds && Combos.SequenceEqual(o.Combos);
+        public override int GetHashCode() => HashCode.Combine(Combos.Count, Milliseconds);
+    }
     public sealed record Open(string What) : GlideAction;
     public sealed record Wait(int Milliseconds) : GlideAction;
     public sealed record Look(bool Screenshot) : GlideAction;
@@ -116,7 +124,7 @@ public abstract record GlideAction
     /// Control actions are handled by the agent loop and never reach the executor's input layer.
     public bool IsControl => this is Look or Done or Why;
     /// True for actions that change the UI or move the pointer.
-    public bool TouchesUI => this is Click or Move or Drag or Scroll or TypeText or SetText or Key or Open;
+    public bool TouchesUI => this is Click or Move or Drag or Scroll or TypeText or SetText or Key or Hold or Open;
 
     public string ShortDescription
     {
@@ -136,6 +144,9 @@ public abstract record GlideAction
                 case TypeText t: return $"Type “{t.Text.TruncatedForDisplay(40)}”";
                 case SetText t: return $"Set {t.Target.ShortDescription} to “{t.Text.TruncatedForDisplay(32)}”";
                 case Key k: return "Press " + string.Join(" ", k.Combos.Select(c => c.DisplayName));
+                case Hold h:
+                    string keys = string.Join("+", h.Combos.Select((c, i) => (i == 0 ? c : new KeyCombo([], c.Key)).DisplayName));
+                    return $"Hold {keys} for {(h.Milliseconds / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} s";
                 case Open o: return $"Open {o.What.TruncatedForDisplay(48)}";
                 case Wait w: return $"Wait {w.Milliseconds} ms";
                 case Look l: return l.Screenshot ? "Take a screenshot" : "Look at the screen";

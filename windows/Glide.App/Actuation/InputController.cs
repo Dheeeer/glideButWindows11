@@ -108,6 +108,41 @@ internal sealed class InputController
 
     private static INPUT Modifier(KeyModifier m, bool down) => Vk(m switch { KeyModifier.Control => 0x11, KeyModifier.Shift => 0x10, KeyModifier.Alt => 0x12, _ => 0x5B }, down);
 
+    /// Releases of the keys that are down now.
+    private static readonly List<INPUT> held = [];
+
+    /// Lets go of every key `Hold` has down. Also called when the app closes: a key left down would stay down in Windows.
+    public static void ReleaseHeld()
+    {
+        if (held.Count == 0) return;
+        Send([.. Enumerable.Reverse(held)]);
+        held.Clear();
+    }
+
+    /// Holds all keys at once. `stop` is asked all the time; its reason ends the hold early and is returned.
+    public async Task<string?> Hold(IReadOnlyList<KeyCombo> combos, int milliseconds, Func<string?> stop, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var mods = combos[0].Modifiers;
+        var keys = combos.Where(c => c.Key.Length > 0).Select(c => (Vk: c.Key.Length == 1 && VkKeyScanExW(c.Key[0], Layout) is var s and not -1 ? (ushort)(s & 0xFF) : KeyCodes.Codes[c.Key], Pad: c.Key == "keypadenter")).ToList();
+        // A held key repeats, as on a real keyboard, but never one that could press a button or run a shortcut again and again.
+        bool repeats = keys.Count > 0 && !LiveKeyCheck.IsGuarded(combos[^1]) && mods.All(m => m == KeyModifier.Shift) && combos[^1].Key != "delete";
+        try
+        {
+            foreach (var m in mods) { held.Add(Modifier(m, false)); Send(Modifier(m, true)); }
+            foreach (var k in keys) { held.Add(Vk(k.Vk, false, k.Pad)); Send(Vk(k.Vk, true, k.Pad)); }
+            long start = Environment.TickCount64;
+            while (Environment.TickCount64 - start is var elapsed && elapsed < milliseconds)
+            {
+                if (stop() is { } reason) return reason;
+                if (repeats && elapsed > 500) Send(Vk(keys[^1].Vk, true, keys[^1].Pad));
+                await Task.Delay((int)Math.Clamp(milliseconds - elapsed, 1, 30), ct);
+            }
+            return null;
+        }
+        finally { ReleaseHeld(); }
+    }
+
     public async Task Press(IReadOnlyList<KeyCombo> combos, CancellationToken ct)
     {
         foreach (var c in combos)

@@ -16,6 +16,7 @@ public static class Keys {
 }
 "@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type "using System.Runtime.InteropServices; public static class HeldKeys { [DllImport(""user32.dll"")] static extern short GetAsyncKeyState(int k); public static bool Down(int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; } }"
 function Shot($name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $i.Save("$Out\$name.png"); $g.Dispose(); $i.Dispose()
@@ -82,9 +83,9 @@ Remove-Item "$env:LOCALAPPDATA\Wlide\icon.png"
 Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Wlide\settings.json"
 ConvertTo-Json @(
   "why ""It is empty, so I can type.""`ntype ""typed through the bar""`nlook",
-  "confirm ""Add the second part?""`ntype "" and approved""`nlook",
+  "confirm ""Add the second part?""`ntype "" and approved ""`nhold x 1200`nlook",
   "done",
-  "wait 9000`ntype "" MUST NOT APPEAR""`ndone",
+  "hold y 9000`ntype "" MUST NOT APPEAR""`ndone",
   "done") | Set-Content -Encoding utf8NoBOM "$Out\ui.json"
 $server = Start-Process python -ArgumentList "`"$PSScriptRoot\fake_model.py`" 8120 `"$Out\ui.json`" `"$Out\ui-model.txt`"" -PassThru -WindowStyle Hidden
 $app = Start-Process $Glide -PassThru; Start-Sleep 6
@@ -104,12 +105,16 @@ Start-Sleep 2; Shot "ui-3question"
 Expect "nothing ran before the approval" ((Get-Content -Raw "$Out\ui-model.txt") -notmatch "request 3")
 [Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1; [Keys]::Press(0x0D)   # focus the bar, Enter approves
 Expect "the approved step ran" (Wait-Log "typed through the bar and approved" 15)
+Expect "a held key repeats, like on a keyboard" (Wait-Log "and approved x{8,}" 15)
 Start-Sleep 2; Shot "ui-4done"
+Expect "the held key was released" (-not [HeldKeys]::Down(0x58))
 
 [Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1
 [Keys]::Text("now wait a while for me"); [Keys]::Press(0x0D)
 Expect "second task started" (Wait-Log "request 4" 15)
-Start-Sleep 2; [Keys]::Press(0x1B); Start-Sleep -Milliseconds 200; [Keys]::Press(0x1B); Start-Sleep 1; Shot "ui-5stopped"
+Start-Sleep 2; Expect "the key is held" ([HeldKeys]::Down(0x59))
+ [Keys]::Press(0x1B); Start-Sleep -Milliseconds 200; [Keys]::Press(0x1B); Start-Sleep 1; Shot "ui-5stopped"
+Expect "stopping lets go of the key" (-not [HeldKeys]::Down(0x59))
 Start-Sleep 9
 $dump = Start-Process $Glide -ArgumentList "--dump-screen" -Wait -PassThru -RedirectStandardOutput "$Out\ui-final.txt"
 $final = Get-Content -Raw "$Out\ui-final.txt"; Write-Host $final

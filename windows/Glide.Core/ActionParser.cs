@@ -110,6 +110,8 @@ public static class ActionParser
 
             case "key" or "keys" or "press" or "hotkey" or "shortcut" or "keypress" or "keystroke":
                 return ParseKeys(c, line);
+            case "hold" or "holdkey" or "hold_key":
+                return ParseHold(c, line, char.IsUpper(first.Text[0]));
 
             case "open" or "launch" or "goto" or "go" or "navigate" or "visit" or "activate":
             {
@@ -238,6 +240,36 @@ public static class ActionParser
         else if (numbers.Count >= 2) (dx, dy) = (Limit(numbers[0]), Limit(numbers[1]));
         else dy = numbers.Count == 1 ? Limit(numbers[0]) : 5;
         return Act(new GlideAction.Scroll(target, dx, dy));
+    }
+
+    /// `hold w 2000`, `hold shift+w+space 1.5s`, `hold w for 2 seconds`
+    private static ParseResult ParseHold(ArgCursor c, string line, bool sentence)
+    {
+        var mods = new List<KeyModifier>();
+        var keys = new List<string>();
+        int? ms = null;
+        while (c.Peek() is { } tok)
+        {
+            // The first token is always a key, so `hold 1 500` holds the 1 key.
+            if (keys.Count + mods.Count > 0 && c.Duration() is { } d) { ms = d; break; }
+            c.Next();
+            string t = tok.Text.TrimEnd(',');
+            if (t.Length == 0 || (t.ToLowerInvariant() is "for" or "and" or "key" or "keys" or "the")) continue;
+            foreach (string part in t.Split('+', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (KeyCodes.ModifierNamed(part) is { } m)
+                {
+                    if (m == KeyModifier.Win) return Bad(line, "the Windows key can't be held; use key win+…");
+                    if (!mods.Contains(m)) mods.Add(m);
+                }
+                else if (KeyCodes.CanonicalKey(part) is { } key) { if (!keys.Contains(key)) keys.Add(key); }
+                else return sentence ? new ParseResult.Prose(line) // "Hold on, I'll check."
+                    : Bad(line, $"hold can't hold \"{part}\"; it holds keyboard keys: hold w 2000 or hold ctrl+w+space 1500");
+            }
+        }
+        if (keys.Count + mods.Count == 0) return Bad(line, "hold needs a key and a time in milliseconds: hold w 2000");
+        List<KeyCombo> combos = keys.Count == 0 ? [new KeyCombo(mods, "")] : [.. keys.Select(k => new KeyCombo(mods, k))];
+        return Act(new GlideAction.Hold(combos, Math.Clamp(ms ?? 1000, 50, GlideAction.Hold.Max)));
     }
 
     private static ParseResult ParseKeys(ArgCursor c, string line)
