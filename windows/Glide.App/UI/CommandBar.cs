@@ -22,7 +22,15 @@ internal sealed class CommandBar : Window, IAgentUI
     public Action<string>? OnSubmit;
     public Action? OnStop, OnToggleVoice, OnOpenSettings, OnRetry, OnOpenThoughts;
     public Action<string>? OnPickModel;
-    public Func<IReadOnlyList<(string Title, IReadOnlyList<ModelChoice> Choices)>>? ModelMenu;
+    public Func<IReadOnlyList<ModelMenuSection>>? ModelMenu;
+    public Func<string>? CurrentModel;
+    /// Leaves a company out of the AI menu, or puts it back.
+    public Action<string, bool>? OnHideCompany;
+    public Action? OnCancelVoice;
+    /// A question appeared, or is gone.
+    public Action<bool>? OnQuestion;
+    /// Seconds to wait after an answer given with the mouse; 0 = don't.
+    public Func<int>? AnswerCountdown;
     public Action<BarAnchor>? OnAnchorChanged;
 
     private const double RestWidth = 232, OpenWidth = 540, Pad = 24;
@@ -46,6 +54,8 @@ internal sealed class CommandBar : Window, IAgentUI
     private readonly TextBlock placeholder, headline, elapsed, confirmLabel, errorLabel, footnote, glyph;
     private readonly System.Windows.Controls.Image picture;
     private readonly Button iconButton, mic, stop, model, thoughts;
+    private readonly Button yes, no;
+    private readonly StackPanel answers;
     private readonly StackPanel conversation, confirmPanel, errorPanel, footer;
     private readonly ScrollViewer conversationScroll;
     private readonly StackPanel wave;
@@ -108,7 +118,7 @@ internal sealed class CommandBar : Window, IAgentUI
         confirmLabel = new TextBlock { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold };
         confirmPanel = new StackPanel { Margin = new(16, 4, 16, 14) };
         confirmPanel.Children.Add(confirmLabel);
-        confirmPanel.Children.Add(Row(TextButton("Cancel", false, () => Answer(false)), TextButton("Continue", true, () => Answer(true))));
+        confirmPanel.Children.Add(answers = Row(no = TextButton("Cancel", false, () => AnswerWithButton(false)), yes = TextButton("Continue", true, () => AnswerWithButton(true))));
         errorLabel = new TextBlock { TextWrapping = TextWrapping.Wrap };
         errorPanel = new StackPanel { Margin = new(16, 4, 16, 14) };
         errorPanel.Children.Add(errorLabel);
@@ -146,6 +156,7 @@ internal sealed class CommandBar : Window, IAgentUI
         Activated += (_, _) => Refresh();
         Deactivated += (_, _) => { escapeArmed = false; Refresh(); };
         tick.Tick += (_, _) => Tick();
+        countdown.Tick += (_, _) => CountDown();
         SourceInitialized += (_, _) => Theme.MakeAuxiliary(this, false, hideFromCapture);
         SystemEventsHook();
         Brand.Changed += Rebrand;
@@ -296,6 +307,7 @@ internal sealed class CommandBar : Window, IAgentUI
         confirmShownAt = Environment.TickCount64;
         confirmation = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var task = confirmation.Task;
+        OnQuestion?.Invoke(true);
         if (!IsVisible) ReturnFromMinimized();
         System.Media.SystemSounds.Asterisk.Play();
         Refresh();
@@ -314,8 +326,46 @@ internal sealed class CommandBar : Window, IAgentUI
         var c = confirmation;
         confirmation = null;
         confirmText = null;
+        chosen = null;
+        countdown.Stop();
+        if (c is not null) OnQuestion?.Invoke(false);
         c?.TrySetResult(approved);
         Refresh();
+    }
+
+    // An answer given with the mouse waits a moment before Wlide goes on, so your hand can leave the mouse.
+    private readonly DispatcherTimer countdown = new() { Interval = TimeSpan.FromSeconds(1) };
+    private bool? chosen;
+    private int secondsLeft;
+
+    private void AnswerWithButton(bool approved)
+    {
+        if (confirmation is null || chosen is not null) return;
+        int seconds = InputManager.Current.MostRecentInputDevice is KeyboardDevice ? 0 : AnswerCountdown?.Invoke() ?? 0;
+        if (seconds <= 0) { Answer(approved); return; }
+        (chosen, secondsLeft) = (approved, seconds);
+        countdown.Start();
+        Refresh();
+    }
+
+    private void CountDown()
+    {
+        if (chosen is not { } approved || --secondsLeft > 0) { Refresh(); return; }
+        Answer(approved);
+    }
+
+    /// With one of the answer keys, from any app.
+    public void AnswerWithKey(bool approved)
+    {
+        // A key already on its way when the question appeared must not approve it.
+        if (!HasPendingConfirmation || (approved && (chosen is not null || Environment.TickCount64 - confirmShownAt < 400))) return;
+        Answer(approved);
+    }
+
+    public void ShowAnswerKeys(string? yesKey, string? noKey)
+    {
+        foreach (var (b, text, key) in new[] { (yes, "Continue", yesKey), (no, "Cancel", noKey) })
+            ((TextBlock)b.Content).Text = key is null ? text : $"{text}  ({key})";
     }
 
     // ---- Input
@@ -329,7 +379,7 @@ internal sealed class CommandBar : Window, IAgentUI
             if (HasPendingConfirmation && text.Length == 0)
             {
                 // An Enter already on its way when the question appeared must not approve it.
-                if (Environment.TickCount64 - confirmShownAt >= 400) Answer(true);
+                if (chosen is null && Environment.TickCount64 - confirmShownAt >= 400) Answer(true);
                 return;
             }
             if (text.Length == 0) return;
@@ -341,6 +391,7 @@ internal sealed class CommandBar : Window, IAgentUI
         {
             e.Handled = true;
             if (HasPendingConfirmation) Answer(false);
+            else if (listening) OnCancelVoice?.Invoke();
             else if (Busy)
             {
                 // While a task runs the app-wide double Escape stops it too; this shows the hint.
@@ -414,22 +465,69 @@ internal sealed class CommandBar : Window, IAgentUI
     private void ShowModelMenu()
     {
         var menu = new ContextMenu { PlacementTarget = model, Placement = PlacementMode.Bottom };
-        foreach (var (title, choices) in ModelMenu?.Invoke() ?? [])
+        bool showHidden = false;
+        void Fill()
         {
-            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-            menu.Items.Add(new MenuItem { Header = title, IsEnabled = false });
-            foreach (var c in choices)
+            menu.Items.Clear();
+            string current = CurrentModel?.Invoke() ?? "";
+            var sections = ModelMenu?.Invoke() ?? [];
+            foreach (var s in sections)
             {
-                var item = new MenuItem { Header = c.MenuTitle.Replace("_", "__"), ToolTip = c.Detail };
-                string id = c.Id;
-                item.Click += (_, _) => OnPickModel?.Invoke(id);
-                menu.Items.Add(item);
+                // The AI in use stays in the menu, whatever is hidden.
+                var choices = s.Hidden ? s.Choices.Where(c => c.Id == current).ToList() : s.Choices;
+                if (choices.Count == 0) continue;
+                if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+                menu.Items.Add(Company(s));
+                foreach (var c in choices)
+                {
+                    var item = new MenuItem { Header = c.MenuTitle.Replace("_", "__"), ToolTip = c.Detail, IsChecked = c.Id == current };
+                    string id = c.Id;
+                    item.Click += (_, _) => OnPickModel?.Invoke(id);
+                    menu.Items.Add(item);
+                }
             }
+            var hidden = sections.Where(s => s.Hidden && s.Choices.All(c => c.Id != current)).ToList();
+            if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            if (hidden.Count > 0)
+            {
+                var toggle = new MenuItem { Header = $"Hidden ({hidden.Count})  {(showHidden ? "▴" : "▾")}", StaysOpenOnClick = true };
+                AutomationProperties.SetName(toggle, "Hidden companies");
+                toggle.Click += (_, _) => { showHidden = !showHidden; Later(); };
+                menu.Items.Add(toggle);
+                if (showHidden) foreach (var s in hidden) menu.Items.Add(Company(s));
+            }
+            var more = new MenuItem { Header = "Settings…" };
+            more.Click += (_, _) => OnOpenSettings?.Invoke();
+            menu.Items.Add(more);
         }
-        menu.Items.Add(new Separator());
-        var more = new MenuItem { Header = "Settings…" };
-        more.Click += (_, _) => OnOpenSettings?.Invoke();
-        menu.Items.Add(more);
+        void Later() => Dispatcher.BeginInvoke(Fill); // not while the clicked item is still handling its click
+
+        // A company's name, with the eye on the far right that hides it or shows it again.
+        MenuItem Company(ModelMenuSection s)
+        {
+            string what = (s.Hidden ? "Show " : "Hide ") + s.Title;
+            void Toggle() { OnHideCompany?.Invoke(s.Id, !s.Hidden); Later(); }
+            var eye = BarButton(Symbol(s.Hidden ? "\uE890" : "\uED1A", 14), what, Toggle);
+            (eye.Width, eye.Height, eye.Focusable, eye.Margin) = (28, 26, false, new(16, 0, 0, 0));
+            ((TextBlock)eye.Content).Foreground = Theme.Muted;
+            var row = new DockPanel { Margin = new(12, 3, 6, 3), Background = Brushes.Transparent };
+            Dock(row, eye, System.Windows.Controls.Dock.Right);
+            row.Children.Add(new TextBlock { Text = s.Title, FontWeight = FontWeights.SemiBold, Foreground = Theme.Muted, VerticalAlignment = VerticalAlignment.Center });
+            // The menu's own template leaves no way to reach its right edge.
+            var content = new FrameworkElementFactory(typeof(ContentPresenter));
+            content.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+            var frame = new FrameworkElementFactory(typeof(Border));
+            frame.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(MenuItem.Background)) { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            frame.AppendChild(content);
+            var item = new MenuItem { Header = row, StaysOpenOnClick = true, Background = Brushes.Transparent, Template = new ControlTemplate(typeof(MenuItem)) { VisualTree = frame } };
+            AutomationProperties.SetName(item, s.Title);
+            item.GotKeyboardFocus += (_, _) => item.Background = Theme.Hover;
+            item.LostKeyboardFocus += (_, _) => item.Background = Brushes.Transparent;
+            // The name itself does nothing for the mouse; from the keyboard Enter is the eye.
+            item.Click += (_, _) => { if (InputManager.Current.MostRecentInputDevice is KeyboardDevice) Toggle(); };
+            return item;
+        }
+        Fill();
         menu.IsOpen = true;
     }
 
@@ -457,9 +555,10 @@ internal sealed class CommandBar : Window, IAgentUI
         glyph.Foreground = hover && !HasPendingConfirmation ? Theme.Muted : Theme.Accent;
 
         // While a task runs the headline shows the step; focusing the bar swaps it for the field, to steer.
-        string? head = HasPendingConfirmation ? $"{Brand.Name} needs your OK" : showsVoice ? transcript ?? "Listening…" : Busy ? escapeArmed ? "Esc again to stop" : BusyHeadline()
+        string? head = chosen is { } answer ? $"{(answer ? "Going on" : "Cancelled. Going on")} in {secondsLeft}…" : HasPendingConfirmation ? $"{Brand.Name} needs your OK" : showsVoice ? transcript ?? "Listening…" : Busy ? escapeArmed ? "Esc again to stop" : BusyHeadline()
             : outcome == Outcome.Done ? "Done" : outcome == Outcome.Stopped ? "Stopped" : error is not null ? "Something went wrong" : null;
-        bool showField = typing || (focused && !showsVoice) || head is null;
+        answers.Visibility = Vis(chosen is null);
+        bool showField = chosen is null && (typing || (focused && !showsVoice) || head is null);
         if (escapeArmed && !typing) showField = false;
         headline.Text = head ?? "";
         headline.FontWeight = HasPendingConfirmation || error is not null ? FontWeights.SemiBold : FontWeights.Normal;

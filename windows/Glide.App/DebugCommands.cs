@@ -16,7 +16,7 @@ namespace Glide.App;
 ///   --dump-screen [--delay seconds]          what the model would see for the front window
 ///   --run-task "…" [--model id] [--base-url url] [--timeout seconds]   really operates the PC; every question is declined
 ///   --bar-snapshot prefix                    pictures of the bar's states
-///   --transcribe file.wav [--volume 0.01] [--hiss 15] [--no-isolation]   speech to text on a 16 kHz mono recording
+///   --transcribe file.wav [--volume 0.01] [--hiss 15] [--no-isolation] [--wake]   speech to text on a 16 kHz mono recording
 ///   --thoughts-snapshot folder               the thought process window with an example, for 12 seconds
 ///   --list-models provider [--base-url url]
 internal static class DebugCommands
@@ -40,7 +40,7 @@ internal static class DebugCommands
                 if (args.Contains("--dump-screen")) code = await Dump(Value("--delay"));
                 else if (Value("--run-task") is { } task) code = await RunTask(task, Value);
                 else if (Value("--bar-snapshot") is { } prefix) code = await Snapshots(prefix);
-                else if (Value("--transcribe") is { } wav) { Console.WriteLine("TEXT " + await Voice.WhisperVoice.TranscribeFile(wav, Number("--volume", 1), Number("--hiss", 0), !args.Contains("--no-isolation"))); code = 0; }
+                else if (Value("--transcribe") is { } wav) { Console.WriteLine("TEXT " + await Voice.WhisperVoice.TranscribeFile(wav, Number("--volume", 1), Number("--hiss", 0), !args.Contains("--no-isolation"), args.Contains("--wake"))); code = 0; }
                 else if (Value("--thoughts-snapshot") is { } to) code = await ThoughtsSnapshot(to);
                 else if (Value("--list-models") is { } id) code = await ListModels(id, Value("--base-url"));
                 else Console.WriteLine("Unknown option. Known: --version, --dump-screen, --run-task, --bar-snapshot, --list-models");

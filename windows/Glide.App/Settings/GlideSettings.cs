@@ -101,7 +101,7 @@ public sealed record ModelChoice(string Id, string Name, string Detail)
 }
 
 /// A titled group of models in the command bar's menu.
-public sealed record ModelMenuSection(string Id, string Title, IReadOnlyList<ModelChoice> Choices);
+public sealed record ModelMenuSection(string Id, string Title, IReadOnlyList<ModelChoice> Choices, bool Hidden = false);
 
 /// User preferences in %LOCALAPPDATA%\Glide\settings.json. Used on the UI thread; every change is saved at
 /// once and raises `Changed`.
@@ -132,6 +132,11 @@ public sealed partial class GlideSettings
     private int savedTasks = 20;
     private bool checkForUpdates = true;
     private string skippedVersion = "";
+    private bool wakeListening, answerCountdown = true;
+    private int answerCountdownSeconds = 3;
+    private Shortcut? approveHotKey, declineHotKey;
+    private List<string> wakePhrases = [.. Glide.App.Voice.WakePhrases.Defaults];
+    private readonly HashSet<string> hiddenProviders = [];
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
@@ -196,6 +201,35 @@ public sealed partial class GlideSettings
     /// Look for a new version at every start.
     public bool CheckForUpdates { get => checkForUpdates; set => Set(ref checkForUpdates, value); }
     public string SkippedVersion { get => skippedVersion; set => Set(ref skippedVersion, value); }
+    /// Listen on this PC for the wake phrases while the microphone is off.
+    public bool WakeListening { get => wakeListening; set => Set(ref wakeListening, value); }
+    public IReadOnlyList<string> WakePhrases
+    {
+        get => wakePhrases;
+        set
+        {
+            var clean = CleanPhrases(value);
+            if (clean.SequenceEqual(wakePhrases)) return;
+            wakePhrases = clean;
+            Commit();
+        }
+    }
+    private static List<string> CleanPhrases(IEnumerable<string> phrases) =>
+        [.. phrases.Select(p => p.Trim()).Where(p => p.Any(char.IsLetterOrDigit) && p.Length <= Glide.App.Voice.WakePhrases.MaxLength).Distinct(StringComparer.OrdinalIgnoreCase).Take(Glide.App.Voice.WakePhrases.Max)];
+
+    /// Wait a moment after a question was answered with the mouse, so you can let go of it.
+    public bool AnswerCountdown { get => answerCountdown; set => Set(ref answerCountdown, value); }
+    public int AnswerCountdownSeconds { get => answerCountdownSeconds; set => Set(ref answerCountdownSeconds, Math.Clamp(value, 1, 10)); }
+    /// Answer a question from any app. Null: not set.
+    public Shortcut? ApproveHotKey { get => approveHotKey; set => Set(ref approveHotKey, value); }
+    public Shortcut? DeclineHotKey { get => declineHotKey; set => Set(ref declineHotKey, value); }
+
+    /// Companies left out of the bar's AI menu. They keep working.
+    public bool IsHidden(string providerId) => hiddenProviders.Contains(providerId);
+    public void SetHidden(string providerId, bool hidden)
+    {
+        if (hidden ? hiddenProviders.Add(providerId) : hiddenProviders.Remove(providerId)) Commit();
+    }
     /// The user's own name for the app, shown everywhere in it.
     public string AppName { get => appName; set => Set(ref appName, value.Trim() is { Length: > 0 } n ? n[..Math.Min(n.Length, 30)] : DefaultName); }
     public BarAnchor BarAnchor { get => barAnchor; set => Set(ref barAnchor, value); }
@@ -387,6 +421,11 @@ public sealed partial class GlideSettings
         }
         TEnum Choice<TEnum>(string key, TEnum fallback) where TEnum : struct, Enum =>
             Enum.TryParse<TEnum>(Value(key, ""), true, out var e) && Enum.IsDefined(e) ? e : fallback;
+        List<string>? Strings(string key)
+        {
+            try { return json[key] is JsonArray a ? [.. a.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : "").Where(s => s.Length > 0)] : null; }
+            catch (ArgumentException) { return null; }
+        }
         void Map(string key, Dictionary<string, string> into)
         {
             try
@@ -426,6 +465,13 @@ public sealed partial class GlideSettings
         explainSteps = Value("explainSteps", explainSteps);
         checkForUpdates = Value("checkForUpdates", checkForUpdates);
         skippedVersion = Value("skippedVersion", skippedVersion);
+        wakeListening = Value("wakeListening", wakeListening);
+        if (Strings("wakePhrases") is { } phrases) wakePhrases = CleanPhrases(phrases);
+        answerCountdown = Value("answerCountdown", answerCountdown);
+        if (Value("answerCountdownSeconds", 0) is >= 1 and <= 10 and var seconds) answerCountdownSeconds = seconds;
+        approveHotKey = Shortcut.Parse(Value("approveHotKey", ""));
+        declineHotKey = Shortcut.Parse(Value("declineHotKey", ""));
+        hiddenProviders.UnionWith(Strings("hiddenProviders") ?? []);
         if (Value("savedTasks", 0) is > 0 and <= 500 and var kept) savedTasks = kept;
         if (Value("appName", "").Trim() is { Length: > 0 and <= 30 } name) appName = name;
         Map("providerBaseURLs", baseUrls);
@@ -437,6 +483,7 @@ public sealed partial class GlideSettings
     {
         static JsonObject Object(Dictionary<string, string> map) =>
             new(map.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)p.Value)));
+        static JsonArray List(IEnumerable<string> items) => new([.. items.Select(i => (JsonNode?)i)]);
         var json = new JsonObject
         {
             ["model"] = model, ["effort"] = effort, ["mouseSpeed"] = mouseSpeed.ToString(), ["screenshotPolicy"] = screenshotPolicy.ToString(),
@@ -446,6 +493,8 @@ public sealed partial class GlideSettings
             ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
             ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName, ["explainSteps"] = explainSteps, ["savedTasks"] = savedTasks, ["checkForUpdates"] = checkForUpdates, ["skippedVersion"] = skippedVersion,
+            ["wakeListening"] = wakeListening, ["wakePhrases"] = List(wakePhrases), ["answerCountdown"] = answerCountdown, ["answerCountdownSeconds"] = answerCountdownSeconds,
+            ["approveHotKey"] = approveHotKey?.ToString() ?? "", ["declineHotKey"] = declineHotKey?.ToString() ?? "", ["hiddenProviders"] = List(hiddenProviders.Order()),
             ["providerBaseURLs"] = Object(baseUrls), ["providerImageModes"] = Object(imageModes), ["providerModels"] = Object(providerModels),
         };
         AtomicFile.Write(path, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

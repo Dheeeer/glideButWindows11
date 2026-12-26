@@ -61,9 +61,9 @@ internal sealed class GlideApp : IDisposable
             OnPhaseChange = PhaseChanged,
             Trace = recorder = new TaskRecorder(Path.Combine(Program.DataFolder, "Thoughts"), () => settings.SavedTasks),
         };
-        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel, settings.AfterCommand == AfterCommand.StopListening, settings.VoiceIsolation, settings.AutomaticVolume));
+        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel, settings.AfterCommand == AfterCommand.StopListening, settings.VoiceIsolation, settings.AutomaticVolume) { WakePhrases = settings.WakeListening ? settings.WakePhrases : [] });
         activity = new UserActivityMonitor { PauseOnInput = settings.PauseOnUserInput, OnUserTakeover = agent.UserTookOver, OnUserIdle = agent.UserResumed, OnDoubleEscape = StopTask };
-        tray = new Tray(settings.HotKey.DisplayName, ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), () => System.Windows.Application.Current.Shutdown());
+        tray = new Tray(settings.HotKey.DisplayName, ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), CheckFromTray, () => System.Windows.Application.Current.Shutdown());
 
         bar.OnSubmit = t => Submit(t, InputSource.Typed);
         bar.OnStop = StopTask;
@@ -76,13 +76,20 @@ internal sealed class GlideApp : IDisposable
             if (voiceFailed) VoiceShortcut(); else if (lastInstruction.Length > 0) Submit(lastInstruction, InputSource.Typed);
         };
         bar.OnPickModel = id => settings.Model = id;
+        bar.CurrentModel = () => settings.Model;
+        bar.OnHideCompany = settings.SetHidden;
+        bar.OnCancelVoice = () => voice.Cancel();
+        bar.AnswerCountdown = () => settings.AnswerCountdown ? settings.AnswerCountdownSeconds : 0;
+        bar.OnQuestion = HoldAnswerKeys;
         bar.ModelMenu = ModelMenu;
         bar.OnAnchorChanged = a => settings.BarAnchor = a;
 
         voice.OnPartial = bar.SetTranscript;
         voice.OnLevel = bar.SetLevel;
         voice.OnUtterance = t => { bar.SetTranscript(null); Submit(t, InputSource.Voice); };
-        voice.OnStopped = () => bar.SetListening(false);
+        voice.OnStopped = () => { bar.SetListening(false); ReleaseEscape(); };
+        voice.OnWake = Woken;
+        voice.OnWaitingChanged = () => tray.Waiting = voice.IsWaiting;
         voice.OnError = VoiceProblem;
 
         settingsDelay.Tick += (_, _) => { settingsDelay.Stop(); ApplySettings(); };
@@ -100,6 +107,7 @@ internal sealed class GlideApp : IDisposable
         _ = RefreshHint();
         agent.Prewarm();
         if (!settings.HasCompletedSetup) ShowSetup();
+        voice.RefreshWake();
         if (updateFailed) bar.AgentError("The new version didn't start, so Wlide went back to this one. You can keep using it.");
         else if (settings.CheckForUpdates) Run(CheckAtStart);
     }
@@ -162,8 +170,51 @@ internal sealed class GlideApp : IDisposable
         ToggleVoice();
     }
 
+    /// A wake phrase was heard. Your app keeps the keyboard; Esc takes it back.
+    private void Woken()
+    {
+        voiceFailed = false;
+        speaker.Stop();
+        bar.ClearError();
+        bar.ShowForVoice();
+        bar.SetListening(true);
+        ReleaseEscape();
+        escape = new HotKey(new Shortcut(0, 0x1B), () => voice.Cancel());
+        agent.Prewarm();
+        session.WarmUp();
+    }
+
+    /// Esc, only while a wake phrase has the microphone on.
+    private HotKey? escape;
+    private void ReleaseEscape() { escape?.Dispose(); escape = null; }
+
+    // ---- Answering a question from any app
+
+    private HotKey? approve, decline;
+
+    /// The two keys belong to Wlide only while it asks something.
+    private void HoldAnswerKeys(bool asking)
+    {
+        approve?.Dispose();
+        decline?.Dispose();
+        approve = decline = null;
+        string? yes = null, no = null;
+        if (asking && settings.ApproveHotKey is { } a)
+        {
+            approve = new HotKey(a, () => bar.AnswerWithKey(true));
+            if (approve.Registered) yes = a.DisplayName; else Log.Info("app", "The approve shortcut is taken");
+        }
+        if (asking && settings.DeclineHotKey is { } d)
+        {
+            decline = new HotKey(d, () => bar.AnswerWithKey(false));
+            if (decline.Registered) no = d.DisplayName; else Log.Info("app", "The decline shortcut is taken");
+        }
+        if (asking) bar.ShowAnswerKeys(yes, no);
+    }
+
     private void VoiceProblem(string message)
     {
+        ReleaseEscape();
         voiceFailed = true;
         bar.SetListening(false);
         bar.AgentError(message);
@@ -220,6 +271,13 @@ internal sealed class GlideApp : IDisposable
         w.Activate();
     }
 
+    /// The same from the menu next to the clock: a new version opens its window, anything else is a notification.
+    private void CheckFromTray() => Run(async () =>
+    {
+        string answer = await CheckNow();
+        if (!offering) tray.Notify(answer);
+    });
+
     /// The button in Settings. Returns what to tell the user.
     private async Task<string> CheckNow()
     {
@@ -242,7 +300,7 @@ internal sealed class GlideApp : IDisposable
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status, voice.Test, CheckNow);
+            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status, voice.Test, CheckNow, () => voice.WakeStatus);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
             Theme.PrepareLetThrough(settingsWindow, settings.HideFromScreenCapture);
             settingsWindow.Show();
@@ -265,7 +323,7 @@ internal sealed class GlideApp : IDisposable
 
     private void ShowSetup()
     {
-        var w = SettingsWindow.ShowSetup(settings, secrets, () => voice.Status, voice.Test, CheckNow);
+        var w = SettingsWindow.ShowSetup(settings, secrets, () => voice.Status, voice.Test, CheckNow, () => voice.WakeStatus);
         w.Closed += (_, _) =>
         {
             settings.HasCompletedSetup = true;
@@ -277,6 +335,7 @@ internal sealed class GlideApp : IDisposable
     {
         activity.PauseOnInput = settings.PauseOnUserInput;
         recorder.Prune();
+        voice.RefreshWake();
         foreach (var w in new System.Windows.Window?[] { settingsWindow, thoughtsWindow }) if (w is not null) Theme.PrepareLetThrough(w, settings.HideFromScreenCapture);
         RegisterHotKeys();
         Theme.MakeAuxiliary(bar, false, settings.HideFromScreenCapture);
@@ -313,12 +372,12 @@ internal sealed class GlideApp : IDisposable
         bar.SetModelName(ModelChoice.Named(settings.Model).Name);
     }
 
-    private IReadOnlyList<(string, IReadOnlyList<ModelChoice>)> ModelMenu()
+    private IReadOnlyList<ModelMenuSection> ModelMenu()
     {
-        var sections = new List<(string, IReadOnlyList<ModelChoice>)> { ("Claude Code", ModelChoice.Claude) };
+        var sections = new List<ModelMenuSection> { new(GlideSettings.ClaudeProviderId, "Claude Code", ModelChoice.Claude, settings.IsHidden(GlideSettings.ClaudeProviderId)) };
         foreach (var p in ModelPreset.All.Where(p => p.Backend != ModelBackend.ClaudeCode))
             if (settings.HasUsed(p) || secrets.HasKey(p.Id))
-                sections.Add((p.Title, ModelChoice.Choices(p, 5, [settings.Model, ModelChoice.ApiId(p, settings.LastModel(p))])));
+                sections.Add(new(p.Id, p.Title, ModelChoice.Choices(p, 5, [settings.Model, ModelChoice.ApiId(p, settings.LastModel(p))]), settings.IsHidden(p.Id)));
         return sections;
     }
 
@@ -369,6 +428,8 @@ internal sealed class GlideApp : IDisposable
         voice?.Dispose();
         speaker?.Stop();
         session?.Shutdown();
+        ReleaseEscape();
+        HoldAnswerKeys(false);
         typing.Key?.Dispose();
         talking.Key?.Dispose();
         tray?.Dispose();

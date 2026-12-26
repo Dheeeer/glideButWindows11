@@ -53,6 +53,30 @@ public sealed class GlideSettingsTests : IDisposable
         Check.Equal("ollama/llama", t.Model);
     }
 
+    [Test] public void WakePhrasesAnswersAndHiddenCompanies()
+    {
+        var s = new GlideSettings(Path_);
+        Check.True(!s.WakeListening && s.AnswerCountdown && s.AnswerCountdownSeconds == 3 && s.ApproveHotKey is null && s.DeclineHotKey is null && !s.IsHidden("claude"));
+        Check.Seq(["Hey Wlide", "Okay Wlide"], s.WakePhrases);
+        s.WakeListening = true;
+        s.WakePhrases = [" Computer ", "computer", "", "!!", "Hey Bob"];
+        s.AnswerCountdown = false;
+        s.AnswerCountdownSeconds = 99;
+        s.ApproveHotKey = new Shortcut(0, 0x77);
+        s.SetHidden("claude", true);
+        s.SetHidden("ollama", true);
+        s.SetHidden("ollama", false);
+        var t = new GlideSettings(Path_);
+        Check.True(t.WakeListening && !t.AnswerCountdown && t.AnswerCountdownSeconds == 10 && t.IsHidden("claude") && !t.IsHidden("ollama") && t.DeclineHotKey is null);
+        Check.Seq(["Computer", "Hey Bob"], t.WakePhrases);
+        Check.Equal<Shortcut?>(new Shortcut(0, 0x77), t.ApproveHotKey);
+        t.WakePhrases = [];
+        Check.Equal(0, new GlideSettings(Path_).WakePhrases.Count);
+        File.WriteAllText(Path_, "{\"wakePhrases\": 3, \"hiddenProviders\": [1, \"claude\"], \"answerCountdownSeconds\": 50}");
+        var u = new GlideSettings(Path_);
+        Check.True(u.WakePhrases.Count == 2 && u.IsHidden("claude") && u.AnswerCountdownSeconds == 3);
+    }
+
     [Test] public void CorruptAndWrongTypesAreTolerated()
     {
         File.WriteAllText(Path_, "{ not json");

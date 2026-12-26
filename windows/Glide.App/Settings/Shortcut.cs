@@ -21,6 +21,10 @@ public readonly record struct Shortcut(uint Modifiers, uint Vk)
         new(Ctrl | Alt, 'V'), new(Ctrl | Alt, 'M'), new(Ctrl | Alt, 'T'), new(Ctrl | Alt | Shift, 'V'), new(Ctrl | Shift, 0x79), new(Ctrl | Alt, 0x79), new(Ctrl | Alt | Shift, 'M'), new(0, 0x79),
     ];
 
+    /// For answering a question: Y for yes, N for no.
+    public static readonly IReadOnlyList<Shortcut> ApproveSuggestions = [new(Ctrl | Alt, 'Y'), new(Ctrl | Shift, 0x77), new(0, 0x77), new(Ctrl | Alt | Shift, 'Y'), new(Ctrl | Alt, 0x77)];
+    public static readonly IReadOnlyList<Shortcut> DeclineSuggestions = [new(Ctrl | Alt, 'N'), new(Ctrl | Shift, 0x76), new(0, 0x76), new(Ctrl | Alt | Shift, 'N'), new(Ctrl | Alt, 0x76)];
+
     private static string? KeyName(uint vk)
     {
         if (vk == 0x20) return "Space";

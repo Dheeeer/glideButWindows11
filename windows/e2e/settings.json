@@ -1,1 +1,1 @@
-{"model": "custom-openai/scripted", "hasCompletedSetup": true, "hotKey": "Ctrl+Alt+G", "voiceHotKey": "Ctrl+Alt+K", "hideFromScreenCapture": false, "providerBaseURLs": {"custom-openai": "http://127.0.0.1:8120/v1"}}
+{"model": "custom-openai/scripted", "hasCompletedSetup": true, "hotKey": "Ctrl+Alt+G", "voiceHotKey": "Ctrl+Alt+K", "hideFromScreenCapture": false, "wakeListening": true, "answerCountdownSeconds": 3, "approveHotKey": "Ctrl+Alt+Y", "providerBaseURLs": {"custom-openai": "http://127.0.0.1:8120/v1"}}

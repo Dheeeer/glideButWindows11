@@ -121,6 +121,8 @@ public sealed class Segmenter(Func<double> pauseSeconds)
 
     public double SilentSeconds => (double)silent / Rate;
     public void ForgetSilence() => silent = 0;
+    /// Somebody is in the middle of a sentence.
+    public bool HasSpeech => speechStart >= 0;
 
     public void Add(short[] samples, bool speech)
     {

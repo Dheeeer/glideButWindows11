@@ -16,6 +16,7 @@ public static class Keys {
 }
 "@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type "using System; using System.Runtime.InteropServices; using System.Threading; public static class Mouse { [DllImport(""user32.dll"")] static extern bool SetCursorPos(int x, int y); [DllImport(""user32.dll"")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); public static void Click(int x, int y, bool right = false) { SetCursorPos(x - 3, y); Thread.Sleep(80); SetCursorPos(x, y); Thread.Sleep(150); mouse_event(right ? 8u : 2u, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(right ? 16u : 4u, 0, 0, 0, UIntPtr.Zero); } }"
 Add-Type "using System.Runtime.InteropServices; public static class HeldKeys { [DllImport(""user32.dll"")] static extern short GetAsyncKeyState(int k); public static bool Down(int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; } }"
 function Shot($name) {
   $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -84,6 +85,8 @@ Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Wlide\settings.json"
 ConvertTo-Json @(
   "why ""It is empty, so I can type.""`ntype ""typed through the bar""`nlook",
   "confirm ""Add the second part?""`ntype "" and approved ""`nhold x 1200`nlook",
+  "confirm ""Add the third part?""`ntype "" by mouse""`nlook",
+  "confirm ""Add the fourth part?""`ntype "" by key""`nlook",
   "done",
   "hold y 9000`ntype "" MUST NOT APPEAR""`ndone",
   "done") | Set-Content -Encoding utf8NoBOM "$Out\ui.json"
@@ -106,12 +109,20 @@ Expect "nothing ran before the approval" ((Get-Content -Raw "$Out\ui-model.txt")
 [Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1; [Keys]::Press(0x0D)   # focus the bar, Enter approves
 Expect "the approved step ran" (Wait-Log "typed through the bar and approved" 15)
 Expect "a held key repeats, like on a keyboard" (Wait-Log "and approved x{8,}" 15)
-Start-Sleep 2; Shot "ui-4done"
+Start-Sleep 2; $yes = Find "Continue"; $r = $yes.Current.BoundingRectangle
+[Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 1200; Shot "ui-3countdown"
+Expect "a click counts down first" ((Get-Content -Raw "$Out\ui-model.txt") -notmatch "by mouse")
+Expect "after the countdown it goes on" (Wait-Log "x{8,} by mouse" 10)
+Start-Sleep 2; Shot "ui-3keys"
+[Keys]::Press(0x11, 0x12, 0x59)
+Expect "the key for yes approves without a countdown" (Wait-Log "by mouse by key" 3)
+Start-Sleep 1; Expect "the key belongs to other apps again" ([Keys]::RegisterHotKey([IntPtr]::Zero, 79, 3, 0x59))
+Start-Sleep 1; Shot "ui-4done"
 Expect "the held key was released" (-not [HeldKeys]::Down(0x58))
 
 [Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1
 [Keys]::Text("now wait a while for me"); [Keys]::Press(0x0D)
-Expect "second task started" (Wait-Log "request 4" 15)
+Expect "second task started" (Wait-Log "request 6" 15)
 Start-Sleep 2; Expect "the key is held" ([HeldKeys]::Down(0x59))
  [Keys]::Press(0x1B); Start-Sleep -Milliseconds 200; [Keys]::Press(0x1B); Start-Sleep 1; Shot "ui-5stopped"
 Expect "stopping lets go of the key" (-not [HeldKeys]::Down(0x59))
@@ -120,6 +131,18 @@ $dump = Start-Process $Glide -ArgumentList "--dump-screen" -Wait -PassThru -Redi
 $final = Get-Content -Raw "$Out\ui-final.txt"; Write-Host $final
 Expect "Esc Esc stopped the task" ($final -notmatch "MUST NOT APPEAR" -and $final -match "and approved")
 Expect "Glide is still running" (-not $app.HasExited)
+
+# Hiding a company in the AI menu, and getting it back.
+function Click-On($name) { $e = Find $name; if (-not $e) { Write-Host "not found: $name"; return }; $r = $e.Current.BoundingRectangle; [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)); Start-Sleep 1 }
+[Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1
+Click-On "Choose the AI model"; Shot "ui-9menu"
+Click-On "Hide Claude Code"; Shot "ui-9hidden"
+Expect "a hidden company is gone from the menu, which stays open" (($null -eq (Find "Hide Claude Code")) -and ($null -ne (Find "Hidden companies")))
+Expect "hiding is remembered" ((Get-Content -Raw $cfg) -match '(?s)"hiddenProviders":\s*\[\s*"claude"')
+Click-On "Hidden companies"; Shot "ui-9shown"
+Click-On "Show Claude Code"
+Expect "a hidden company comes back" (($null -ne (Find "Hide Claude Code")) -and (Get-Content -Raw $cfg) -match '(?s)"hiddenProviders":\s*\[\s*\]')
+[Keys]::Press(0x1B)
 Stop-Process $app, $server -Force -ErrorAction SilentlyContinue
 Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
 Get-Content "$env:LOCALAPPDATA\Wlide\wlide.log" -ErrorAction SilentlyContinue
@@ -144,4 +167,20 @@ foreach ($c in @(@("normal", ""), @("faint", "--volume 0.01"), @("faint in noise
 $p = Start-Process $Glide -ArgumentList "--transcribe `"$Out\jfk.wav`" --volume 0 --hiss 60" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
 $text = Get-Content -Raw "$Out\voice.txt"; Write-Host "noise only: $text"
 Expect "noise alone gives no text" ($text.Trim() -eq "TEXT")
+
+# Wake phrases, said by Windows' own voices.
+function Say-File($text, $file) { powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Speech; `$v = New-Object System.Speech.Synthesis.SpeechSynthesizer; `$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, 'Sixteen', 'Mono'; `$v.SetOutputToWaveFile('$file', `$f); `$v.Speak('$text'); `$v.Dispose()" }
+function Heard($file, $more) {
+  $p = Start-Process $Glide -ArgumentList "--transcribe `"$file`" --wake $more" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
+  (Get-Content -Raw "$Out\voice.txt").Trim()
+}
+$n = 0
+foreach ($c in @(@("Hey Wlide", $true), @("Hey wuh lide", $true), @("Okay wuh lide", $true), @("Hey wuh lide, open the calculator", $true), @("Hey glide, open the calculator", $true),
+                 @("Hey, what are you doing today?", $false), @("Okay, let us go to the store now", $false), @("Hey wait, I like that one", $false), @("I think the white house looks nice", $false))) {
+  $f = "$Out\say$((++$n)).wav"; Say-File $c[0] $f
+  $text = Heard $f ""; Write-Host "SAID '$($c[0])' $text"
+  Expect "wake: $($c[0])" (($text -match "WAKES") -eq $c[1] -and $text -match "TEXT")
+}
+$text = Heard "$Out\jfk.wav" ""; Write-Host "speech: $text"; Expect "other speech doesn't wake it" ($text -notmatch "WAKES")
+$text = Heard "$Out\jfk.wav" "--volume 0 --hiss 60"; Write-Host "noise: $text"; Expect "noise doesn't wake it" ($text -notmatch "WAKES")
 exit $failed

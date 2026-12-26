@@ -24,6 +24,11 @@ internal static class SettingHelp
         ["Pause when I use the mouse or keyboard"] = "Stops for a moment when you touch the mouse or keyboard, so you don't fight over the pointer, and carries on when you let go. Turn it off if a shaky mouse keeps pausing it; it then won't make way for you, and only Esc twice stops it.",
         ["Keep drawings after a task"] = "Leaves the arrows and circles it drew on your screen, so you have time to follow them. Turn it off to have them fade as soon as the task is done.",
         ["Custom instructions"] = "Things the AI should always know, so you don't have to repeat them. Good for your favourite apps and how you like things done. Keep it short: it is sent with every task, and long texts slow it down.",
+        // When Wlide asks you
+        ["Count down after I click yes or no"] = "Waits a few seconds after you click an answer, so you can take your hand off the mouse before Wlide uses it. Without it, your last bit of movement can pause the task. Turn it off to go on right away.",
+        ["Countdown"] = "How long that wait is. Make it longer if you are still moving the mouse when Wlide starts. Answers given with the keyboard never wait.",
+        ["Key for yes"] = "Keys that approve what Wlide asks, from any app, without the mouse. They only work while a question is open; the rest of the time your other apps get them. Read the question first: some steps can't be undone.",
+        ["Key for no"] = "Keys that refuse what Wlide asks, from any app. They also only work while a question is open.",
         // Voice
         ["Language"] = "The language you speak. Automatic works it out from your voice. Pick yours if it writes down the wrong language or strange words; other languages are then understood badly.",
         ["Send after a pause of"] = "How long you have to be quiet before your words are sent. Make it longer if you get cut off while thinking. Shorter feels quicker, but may send half a sentence.",
@@ -32,6 +37,8 @@ internal static class SettingHelp
         ["Voice isolation"] = "Removes background noise such as fans, typing and traffic, and only reacts to speech. Turn it off if your voice sounds chopped or is missed in a quiet room. Other people talking near you can still be heard.",
         ["Automatic volume"] = "Turns a faint voice up, and a loud one down. This helps when your headset's microphone is far from your mouth. Turn it off if your microphone or its own app already does this.",
         ["Microphone test"] = "Shows whether Wlide hears you, using the settings above. If the bar barely moves, check which microphone Windows uses, under Windows Settings > System > Sound.",
+        ["Listen for wake phrases"] = "Turns the microphone on when you say one of your phrases, so you can start without touching anything. All of it happens on this PC: until a phrase is heard, no sound or text is saved or sent. The microphone stays on the whole time and each thing said near it takes some processor power, so laptops run down faster. The first time, it downloads the voice model.",
+        ["Wake phrases"] = "What you say to wake Wlide. You can go on in the same breath: “Hey Wlide, open Edge”. Two or more words work best. It also accepts words that sound alike, so short or common phrases can wake it by mistake; press Esc then.",
         ["Speak replies"] = "Reads Wlide's answers out loud. Handy when you talk to it from a distance. Everyone in the room hears them too.",
         // Thought process
         ["Explain each step"] = "The AI adds a short reason to its steps, which you can read under Open thought process. Turn it off for slightly faster answers that use a little less of your limit. Every action is still listed.",

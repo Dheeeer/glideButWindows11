@@ -13,7 +13,11 @@ using Glide.Core;
 namespace Glide.App.Voice;
 
 /// Language "" = detect it. Model: tiny, base or small.
-internal sealed record VoiceOptions(string Language, double PauseSeconds, string Model, bool StopAfterCommand = true, bool Isolate = true, bool Boost = true);
+internal sealed record VoiceOptions(string Language, double PauseSeconds, string Model, bool StopAfterCommand = true, bool Isolate = true, bool Boost = true)
+{
+    /// Empty when the microphone may only be on after a click or a shortcut.
+    public IReadOnlyList<string> WakePhrases { get; init; } = [];
+}
 
 /// Turns speech into text on this PC with whisper.cpp. The program ships next to Glide.exe; its speech model is
 /// downloaded once. Audio stays in memory and only ever goes to that local process.
@@ -40,17 +44,20 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     private Task sending = Task.CompletedTask;
     private int session;
 
-    public bool IsListening => microphone is not null;
+    public bool IsListening => microphone is not null && !IsWaiting;
     public string Status { get; private set; } = File.Exists(ServerExe) ? "Gets ready the first time you talk" : "Voice isn't included in this build";
     public Action<string>? OnUtterance { get; set; }
     public Action<string?>? OnPartial { get; set; }
     public Action<double>? OnLevel { get; set; }
     public Action? OnStopped { get; set; }
     public Action<string>? OnError { get; set; }
+    public Action? OnWake { get; set; }
+    public Action? OnWaitingChanged { get; set; }
 
     public async Task Start()
     {
         if (IsListening) return;
+        if (IsWaiting) Close();
         if (!File.Exists(ServerExe)) throw new InvalidOperationException("Voice isn't included in this build. Download the full release, or type instead.");
         // The microphone opens right away, so nothing you say while the model loads is lost.
         int mine = ++session;
@@ -60,6 +67,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         {
             preparing = null; // The next try starts over.
             Close();
+            wakeRetryAt = Environment.TickCount64 + 60_000;
             throw new InvalidOperationException(Status);
         }
         if (mine == session && IsListening) OnPartial?.Invoke(null);
@@ -71,8 +79,14 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         microphone = new CleanMicrophone(() => options().Isolate, () => options().Boost, (samples, speech, level) => ui.BeginInvoke(() =>
         {
             if (mine != session || current != segmenter) return;
-            OnLevel?.Invoke(level);
+            lastSound = Environment.TickCount64;
             segmenter.Add(samples, speech);
+            if (IsWaiting)
+            {
+                if (segmenter.TakeFinished() is { } heard) CheckForPhrase(heard, segmenter);
+                return;
+            }
+            OnLevel?.Invoke(level);
             if (segmenter.TakeFinished() is { } finished)
             {
                 bool stop = options().StopAfterCommand;
@@ -80,6 +94,12 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
                 Send(finished, mine, stop ? segmenter : null);
             }
             else if (Status != "Ready") segmenter.ForgetSilence(); // waiting for the voice model isn't silence
+            // "Hey Wlide, open Edge" in one breath: that was the whole command.
+            else if (spoken.Length > 0 && !segmenter.HasSpeech && segmenter.SilentSeconds >= options().PauseSeconds)
+            {
+                if (options().StopAfterCommand) Close();
+                Send([], mine, null);
+            }
             else if (segmenter.SilentSeconds > SilenceLimit) StopAndCommit();
         }));
     }
@@ -91,7 +111,120 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         var rest = current?.TakeRest();
         int mine = session;
         Close();
-        if (rest is not null) Send(rest, mine, null); else if (sending.IsCompleted) OnStopped?.Invoke();
+        if (rest is not null || spoken.Length > 0) Send(rest ?? [], mine, null); else if (sending.IsCompleted) OnStopped?.Invoke();
+        RefreshWake();
+    }
+
+    public void Cancel()
+    {
+        session++;
+        cancels++; // what is still being transcribed is dropped too
+        spoken = "";
+        Close();
+        OnStopped?.Invoke();
+        RefreshWake();
+    }
+
+    // ---- Wake phrases
+
+    private const int MaxHeard = 3;
+    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly Queue<short[]> heardNext = [];
+    private bool checking;
+    private int transcribing, cancels;
+    private long lastSound, wakeRetryAt;
+    /// The part of a command that came in the same breath as the wake phrase.
+    private string spoken = "", wakeProblem = "";
+
+    public bool IsWaiting { get; private set; }
+
+    public string WakeStatus => options().WakePhrases.Count == 0 ? "" : IsWaiting ? "Waiting for your phrases. Nothing leaves this PC."
+        : IsListening ? "Listening to you now." : wakeProblem.Length > 0 ? wakeProblem : Status == "Ready" ? "" : Status;
+
+    /// Opens the microphone for the wake phrases when they are on and it isn't in use. Also tries again after a problem,
+    /// and when a microphone was unplugged or the PC slept: `watch` calls this.
+    public async void RefreshWake()
+    {
+        bool wanted = options().WakePhrases.Count > 0 && File.Exists(ServerExe);
+        if (!wanted)
+        {
+            watch.Stop();
+            wakeProblem = "";
+            wakeRetryAt = 0;
+            if (IsWaiting) Close();
+            return;
+        }
+        if (!watch.IsEnabled)
+        {
+            watch.Tick -= Watch;
+            watch.Tick += Watch;
+            watch.Start();
+        }
+        if (IsWaiting && Environment.TickCount64 - lastSound > 6000) Close();
+        if (microphone is not null || transcribing > 0 || Environment.TickCount64 < wakeRetryAt) return;
+        if (server is null || server.HasExited)
+        {
+            if (server is not null) preparing = null; // it stopped by itself
+            if (!await (preparing ??= Prepare())) { preparing = null; wakeProblem = Status; wakeRetryAt = Environment.TickCount64 + 60_000; return; }
+            if (microphone is not null || transcribing > 0 || options().WakePhrases.Count == 0) return;
+        }
+        try
+        {
+            spoken = "";
+            IsWaiting = true;
+            lastSound = Environment.TickCount64;
+            Listen(session, new Segmenter(() => IsWaiting ? 0.6 : options().PauseSeconds));
+            wakeProblem = "";
+        }
+        catch (InvalidOperationException e)
+        {
+            current = null;
+            IsWaiting = false;
+            wakeProblem = e.Message;
+            wakeRetryAt = Environment.TickCount64 + 10_000;
+        }
+        OnWaitingChanged?.Invoke();
+    }
+
+    private void Watch(object? sender, EventArgs e) => RefreshWake();
+
+    /// Somebody spoke while waiting: is it one of the phrases? What isn't is forgotten; it is never logged or passed on.
+    private async void CheckForPhrase(short[] speech, Segmenter from)
+    {
+        heardNext.Enqueue(speech);
+        while (heardNext.Count > MaxHeard) heardNext.Dequeue(); // a slow PC and a long talk: the latest counts
+        if (checking) return;
+        checking = true;
+        try
+        {
+            while (IsWaiting && current == from && heardNext.TryDequeue(out var next))
+            {
+                string text = await Transcribe(next, options().WakePhrases);
+                if (!IsWaiting || current != from) return;
+                if (WakePhrases.CommandAfter(text, options().WakePhrases) is not { } command) continue;
+                IsWaiting = false;
+                spoken = command;
+                if (command.Length == 0) from.ForgetSilence();
+                OnWaitingChanged?.Invoke();
+                OnWake?.Invoke();
+                if (command.Length > 0) OnPartial?.Invoke(command);
+                // You went on talking while the phrase was being recognized.
+                if (heardNext.Count == 0) return;
+                short[] more = [.. heardNext.SelectMany(s => s)];
+                bool stop = options().StopAfterCommand && !from.HasSpeech;
+                if (stop) Close();
+                Send(more, session, stop ? from : null);
+                return;
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Info("voice", "Wake phrases: " + e.GetType().Name);
+            if (IsWaiting) Close();
+            wakeProblem = "The voice program stopped. Trying again…";
+            wakeRetryAt = Environment.TickCount64 + 10_000;
+        }
+        finally { checking = false; heardNext.Clear(); }
     }
 
     private void Close()
@@ -100,6 +233,9 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         microphone = null;
         current = null;
         OnLevel?.Invoke(0);
+        if (!IsWaiting) return;
+        IsWaiting = false;
+        OnWaitingChanged?.Invoke();
     }
 
     /// Utterances are transcribed and delivered in the order they were spoken. `reopen`: the microphone was turned off
@@ -107,16 +243,23 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     private void Send(short[] speech, int mine, Segmenter? reopen)
     {
         var before = sending;
+        int kept = cancels;
+        string first = spoken;
+        spoken = "";
         sending = Work();
         async Task Work()
         {
+            transcribing++;
             await before;
             try
             {
-                if (mine == session) OnPartial?.Invoke("Transcribing…");
+                if (kept != cancels) return;
+                if (first.Length == 0 && mine == session) OnPartial?.Invoke("Transcribing…");
                 if (!await (preparing ??= Prepare())) { preparing = null; throw new InvalidOperationException(Status); }
-                string text = await Transcribe(speech);
+                string text = speech.Length == 0 ? "" : await Transcribe(speech);
+                if (kept != cancels) return;
                 if (mine == session) OnPartial?.Invoke(null);
+                text = $"{first} {text}".Trim();
                 if (text.Length > 0) OnUtterance?.Invoke(text);
                 else if (reopen is not null && mine == session && !IsListening) Listen(mine, reopen);
                 if (mine == session && !IsListening) OnStopped?.Invoke();
@@ -127,6 +270,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
                 Close();
                 OnError?.Invoke("Couldn't turn that into text: " + e.Message);
             }
+            finally { transcribing--; RefreshWake(); }
         }
     }
 
@@ -134,7 +278,8 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     public IDisposable Test(Action<bool, double> heard)
         => new CleanMicrophone(() => options().Isolate, () => options().Boost, (_, speech, level) => ui.BeginInvoke(() => heard(speech, level)));
 
-    private async Task<string> Transcribe(short[] speech)
+    /// `expect`: phrases that are likely, which helps the model with made-up names.
+    private async Task<string> Transcribe(short[] speech, IReadOnlyList<string>? expect = null)
     {
         if (server is null || server.HasExited || serverModel != ModelName) await StartServer();
         using var form = new MultipartFormDataContent
@@ -142,6 +287,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             { new ByteArrayContent(Wav(speech)), "file", "speech.wav" }, { new StringContent("json"), "response_format" }, { new StringContent("0"), "temperature" },
             { new StringContent(options().Language is { Length: > 0 } l ? l.Split('-')[0].ToLowerInvariant() : "auto"), "language" },
         };
+        if (expect is not null) form.Add(new StringContent(string.Join(". ", expect) + "."), "prompt");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var r = await Http.PostAsync(endpoint, form, timeout.Token);
         r.EnsureSuccessStatusCode();
@@ -251,11 +397,11 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         server = null;
     }
 
-    public void Dispose() { Close(); StopServer(); }
+    public void Dispose() { watch.Stop(); session++; Close(); StopServer(); }
 
     /// For testing without a microphone: a 16 kHz recording goes through the same steps as live sound. `volume` makes it
     /// fainter and `hiss` adds noise (RMS, 16-bit range).
-    public static async Task<string> TranscribeFile(string path, double volume, double hiss, bool isolate)
+    public static async Task<string> TranscribeFile(string path, double volume, double hiss, bool isolate, bool wake = false)
     {
         using var v = new WhisperVoice(() => new VoiceOptions("", 0.7, "base"));
         if (!await v.Prepare()) throw new InvalidOperationException(v.Status);
@@ -276,7 +422,9 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         {
             var (samples, speech, _) = chain.Process(piece);
             cut.Add(samples, speech);
-            if (cut.TakeFinished() is { } finished) parts.Add(await v.Transcribe(finished));
+            if (cut.TakeFinished() is not { } finished) continue;
+            string text = await v.Transcribe(finished, wake ? WakePhrases.Defaults : null);
+            parts.Add(!wake ? text : WakePhrases.CommandAfter(text, WakePhrases.Defaults) is { } command ? $"{text} => WAKES <{command}>" : $"{text} => ignored");
         }
         return (denoiser is null ? "(no noise removal) " : "") + string.Join(" | ", parts);
     }

@@ -40,6 +40,26 @@ Press (Find "Skip this version"); Start-Sleep 2
 Stop-Process $p -Force; Start-Sleep 1
 $p = Start-App; Start-Sleep 9
 Expect "a skipped version isn't offered again" ($null -eq (Find "Update and restart"))
+
+# The menu next to the clock checks too, and offers even a skipped version.
+Add-Type "using System; using System.Runtime.InteropServices; using System.Threading; public static class Mouse2 { [DllImport(""user32.dll"")] static extern bool SetCursorPos(int x, int y); [DllImport(""user32.dll"")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); public static void Click(int x, int y, bool right) { SetCursorPos(x - 3, y); Thread.Sleep(80); SetCursorPos(x, y); Thread.Sleep(150); mouse_event(right ? 8u : 2u, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(right ? 16u : 4u, 0, 0, 0, UIntPtr.Zero); } }"
+function Click-On($e, $right = $false) { $r = $e.Current.BoundingRectangle; [Mouse2]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2), $right); Start-Sleep 1 }
+function Tray-Menu {
+  $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition)
+  $more = $all | Where-Object { $_.Current.Name -like "Show Hidden Icons*" } | Select-Object -First 1
+  if ($more) { Click-On $more }
+  $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll("Descendants", [System.Windows.Automation.Condition]::TrueCondition)
+  $icon = $all | Where-Object { $_.Current.Name -match "^Wlide(, waiting.*)?$" -and $_.Current.ClassName -match "SystemTray|NotifyItem|ToolbarButton" } | Select-Object -First 1
+  if (-not $icon) { Write-Host "tray icon not found"; $all | Where-Object { $_.Current.Name -like "*Wlide*" } | ForEach-Object { Write-Host "$($_.Current.Name) | $($_.Current.ClassName)" }; return }
+  Click-On $icon $true
+}
+Tray-Menu; Shot "ui-7tray"
+$item = Find "Check for updates"; Expect "the menu next to the clock can check for updates" ($null -ne $item)
+if ($item) { Click-On $item }
+Expect "it offers the skipped version again" ($null -ne (Wait-For "Update and restart" 15))
+Press (Find "Remind me later"); Start-Sleep 1
+Set-Content "$site\latest.json" (@{ tag_name = "v$old"; body = ""; assets = @() } | ConvertTo-Json)
+Tray-Menu; if ($item = Find "Check for updates") { Click-On $item }; Start-Sleep 2; Shot "ui-7newest"
 Stop-Process $p -Force; Start-Sleep 1
 
 # A program that isn't what it claims is never installed.

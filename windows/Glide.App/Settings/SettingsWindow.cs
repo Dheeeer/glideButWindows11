@@ -37,18 +37,18 @@ public sealed class SettingsWindow : Window
     /// Stops what the current controls started, before they are rebuilt or closed.
     private readonly List<Action> cleanups = [];
 
-    public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null, Func<Task<string>>? checkForUpdates = null) : this(settings, keys, voiceStatus, microphoneTest, checkForUpdates, false) { }
+    public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null, Func<Task<string>>? checkForUpdates = null, Func<string>? wakeStatus = null) : this(settings, keys, voiceStatus, microphoneTest, checkForUpdates, wakeStatus, false) { }
 
     /// Shows the first-run window: the settings with a short introduction on top.
-    public static SettingsWindow ShowSetup(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null, Func<Task<string>>? checkForUpdates = null)
+    public static SettingsWindow ShowSetup(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null, Func<Task<string>>? checkForUpdates = null, Func<string>? wakeStatus = null)
     {
-        var window = new SettingsWindow(settings, keys, voiceStatus, microphoneTest, checkForUpdates, true);
+        var window = new SettingsWindow(settings, keys, voiceStatus, microphoneTest, checkForUpdates, wakeStatus, true);
         window.Show();
         window.Activate();
         return window;
     }
 
-    private SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest, Func<Task<string>>? checkForUpdates, bool setup)
+    private SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest, Func<Task<string>>? checkForUpdates, Func<string>? wakeStatus, bool setup)
     {
         (this.settings, this.keys) = (settings, keys);
 #pragma warning disable WPF0001
@@ -80,7 +80,8 @@ public sealed class SettingsWindow : Window
         if (setup) body.Children.Add(Intro());
         BuildProvider(body);
         BuildBehaviour(body);
-        BuildVoice(body, voiceStatus, microphoneTest);
+        BuildQuestions(body);
+        BuildVoice(body, voiceStatus, microphoneTest, wakeStatus);
         BuildThoughts(body);
         BuildName(body);
         BuildApp(body);
@@ -148,6 +149,7 @@ public sealed class SettingsWindow : Window
             if (id == settings.ProviderId) return; // Set by ShowProvider itself.
             Flush();
             settings.SelectProvider(id);
+            settings.SetHidden(id, false); // picking it here brings it back in the bar's menu
             ShowProvider();
         });
         Row(body, "Provider", providerBox);
@@ -460,7 +462,16 @@ public sealed class SettingsWindow : Window
             Note("Added to every task. For example: prefer keyboard shortcuts; my browser is Edge.")));
     }
 
-    private void BuildVoice(Panel body, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest)
+    private void BuildQuestions(Panel body)
+    {
+        body.Children.Add(Header("When Wlide asks you"));
+        Row(body, "", Check("Count down after I click yes or no", settings.AnswerCountdown, v => settings.AnswerCountdown = v));
+        Row(body, "Countdown", Slide("Countdown", 1, 10, 1, settings.AnswerCountdownSeconds, v => $"{v:0} s", v => settings.AnswerCountdownSeconds = (int)v));
+        Row(body, "Key for yes", ShortcutPicker("Change key for yes", "says yes when Wlide asks", Shortcut.ApproveSuggestions, () => settings.ApproveHotKey, s => settings.ApproveHotKey = s, optional: true));
+        Row(body, "Key for no", ShortcutPicker("Change key for no", "says no when Wlide asks", Shortcut.DeclineSuggestions, () => settings.DeclineHotKey, s => settings.DeclineHotKey = s, optional: true));
+    }
+
+    private void BuildVoice(Panel body, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest, Func<string>? wakeStatus)
     {
         body.Children.Add(Header("Voice"));
         var languages = Languages.ToList();
@@ -475,6 +486,10 @@ public sealed class SettingsWindow : Window
         Row(body, "", Check("Voice isolation", settings.VoiceIsolation, v => settings.VoiceIsolation = v));
         Row(body, "", Check("Automatic volume", settings.AutomaticVolume, v => settings.AutomaticVolume = v));
         if (microphoneTest is not null) Row(body, "Microphone test", MicrophoneTest(microphoneTest));
+        var waiting = Note(wakeStatus?.Invoke() ?? "");
+        AutomationProperties.SetName(waiting, "Wake phrase status");
+        Row(body, "", Check("Listen for wake phrases", settings.WakeListening, v => settings.WakeListening = v));
+        Row(body, "Wake phrases", Stack(PhraseList(), waiting));
         Row(body, "", Check("Speak replies", settings.SpeakReplies, v => settings.SpeakReplies = v));
         if (voiceStatus is null) return;
         var status = Note(voiceStatus());
@@ -482,9 +497,45 @@ public sealed class SettingsWindow : Window
         Row(body, "", status);
         // Downloads progress while the window is open.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        timer.Tick += (_, _) => status.Text = voiceStatus();
+        timer.Tick += (_, _) => { status.Text = voiceStatus(); waiting.Text = wakeStatus?.Invoke() ?? ""; };
         timer.Start();
         cleanups.Add(timer.Stop);
+    }
+
+    /// The phrases, each with a button to remove it, and a box to add one.
+    private UIElement PhraseList()
+    {
+        var list = new StackPanel();
+        var problem = Note("");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
+        var box = Named(new TextBox { MaxLength = Glide.App.Voice.WakePhrases.MaxLength }, "New wake phrase");
+        void Show()
+        {
+            list.Children.Clear();
+            foreach (string phrase in settings.WakePhrases)
+            {
+                var remove = Button("Remove", "Remove " + phrase, () => { settings.WakePhrases = [.. settings.WakePhrases.Where(p => p != phrase)]; problem.Text = ""; Show(); });
+                list.Children.Add(WithButton(new TextBlock { Text = phrase, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, remove));
+            }
+            if (settings.WakePhrases.Count == 0) list.Children.Add(Note("No phrases, so nothing can wake it. Add one below."));
+        }
+        void Add()
+        {
+            string phrase = box.Text.Trim();
+            if (phrase.Length == 0) return;
+            if (!phrase.Any(char.IsLetterOrDigit)) { problem.Text = "Use at least one word."; return; }
+            if (settings.WakePhrases.Contains(phrase, StringComparer.OrdinalIgnoreCase)) { problem.Text = "That phrase is already in the list."; return; }
+            if (settings.WakePhrases.Count >= Glide.App.Voice.WakePhrases.Max) { problem.Text = $"{Glide.App.Voice.WakePhrases.Max} phrases is the most. Remove one first."; return; }
+            settings.WakePhrases = [.. settings.WakePhrases, phrase];
+            problem.Text = phrase.Count(char.IsLetterOrDigit) < 6 ? "Added. It is short, so other words may wake Wlide by mistake." : "";
+            problem.Text = Brand.T(problem.Text);
+            box.Clear();
+            Show();
+        }
+        box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Add(); };
+        var reset = Button("Reset phrases", "Reset wake phrases", () => { settings.WakePhrases = Glide.App.Voice.WakePhrases.Defaults; problem.Text = ""; Show(); });
+        Show();
+        return Stack(list, WithButton(box, Button("Add", "Add wake phrase", Add)), problem, reset);
     }
 
     /// A meter that shows whether the microphone hears you, with the settings above applied live.
@@ -589,15 +640,17 @@ public sealed class SettingsWindow : Window
     private void BuildApp(Panel body)
     {
         body.Children.Add(Header("App"));
-        Row(body, "Type to Wlide", ShortcutPicker("Change typing shortcut", "opens Wlide to type", Shortcut.Suggestions, () => settings.HotKey, s => settings.HotKey = s, () => settings.VoiceHotKey, "talking"));
-        Row(body, "Talk to Wlide", ShortcutPicker("Change talking shortcut", "opens Wlide listening", Shortcut.VoiceSuggestions, () => settings.VoiceHotKey, s => settings.VoiceHotKey = s, () => settings.HotKey, "typing"));
+        Row(body, "Type to Wlide", ShortcutPicker("Change typing shortcut", "opens Wlide to type", Shortcut.Suggestions, () => settings.HotKey, s => settings.HotKey = s ?? settings.HotKey));
+        Row(body, "Talk to Wlide", ShortcutPicker("Change talking shortcut", "opens Wlide listening", Shortcut.VoiceSuggestions, () => settings.VoiceHotKey, s => settings.VoiceHotKey = s));
         Row(body, "", Check("Start with Windows", settings.StartWithWindows, v => settings.StartWithWindows = v));
         Row(body, "", Check("Hide Wlide from screenshots and screen sharing", settings.HideFromScreenCapture, v => settings.HideFromScreenCapture = v));
     }
 
     /// Shows the shortcut, records a new one, and offers ones that are free.
-    private UIElement ShortcutPicker(string name, string does, IReadOnlyList<Shortcut> suggestions, Func<Shortcut?> get, Action<Shortcut> set, Func<Shortcut?> other, string otherUse)
+    private UIElement ShortcutPicker(string name, string does, IReadOnlyList<Shortcut> suggestions, Func<Shortcut?> get, Action<Shortcut?> set, bool optional = false)
     {
+        string? Use(Shortcut s) => new (Shortcut?, string)[] { (settings.HotKey, "typing"), (settings.VoiceHotKey, "talking"), (settings.ApproveHotKey, "yes"), (settings.DeclineHotKey, "no") }
+            .Where(o => o.Item1 == s && s != get()).Select(o => o.Item2).FirstOrDefault();
         string Shown() => get()?.DisplayName ?? "Not set";
         var status = Note("");
         System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
@@ -609,7 +662,13 @@ public sealed class SettingsWindow : Window
         void Offer()
         {
             free.Children.Clear();
-            foreach (var s in suggestions.Where(s => s != get() && s != other() && s.Problem() is null && HotKey.IsFree(s)).Take(3))
+            if (optional && get() is not null)
+            {
+                var none = Button("No key", name + ": no key", () => { set(null); Stop(); status.Text = "No key set."; Offer(); });
+                none.Margin = new Thickness(0, 6, 8, 0);
+                free.Children.Add(none);
+            }
+            foreach (var s in suggestions.Where(s => s != get() && Use(s) is null && s.Problem() is null && HotKey.IsFree(s)).Take(3))
             {
                 var b = Button(s.DisplayName, "Use " + s.DisplayName, () => Try(s));
                 b.Margin = new Thickness(0, 6, 8, 0);
@@ -620,7 +679,7 @@ public sealed class SettingsWindow : Window
         void Reveal() => Dispatcher.BeginInvoke(() => free.BringIntoView(), System.Windows.Threading.DispatcherPriority.Background);
         void Try(Shortcut s)
         {
-            string? problem = s.Problem() ?? (s == other() ? $"{s.DisplayName} is already your shortcut for {otherUse}. Try another one." : null) ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
+            string? problem = s.Problem() ?? (Use(s) is { } use ? $"{s.DisplayName} is already your shortcut for {use}. Try another one." : null) ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
             if (problem is null) set(s);
             Stop();
             status.Text = problem ?? Brand.T($"{s.DisplayName} is free, and now {does}.");
