@@ -134,6 +134,6 @@ public sealed class ClaudeCliTests
         r = Check.NotNull(ClaudeProcessRunner.Run(Python, ["-c", "import time; time.sleep(10)"], timeout: TimeSpan.FromMilliseconds(200)));
         Check.True(r.TimedOut);
         Check.True(Environment.TickCount64 - started < 3000);
-        Check.Null(ClaudeProcessRunner.Run(Path.Combine(Path.GetTempPath(), "glide-missing"), []));
+        Check.Null(ClaudeProcessRunner.Run(Path.Combine(Path.GetTempPath(), OperatingSystem.IsWindows() ? "glide-missing.exe" : "glide-missing"), []));
     }
 }
