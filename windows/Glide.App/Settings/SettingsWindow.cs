@@ -9,6 +9,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Glide.App.Native;
+using Glide.App.UI;
 using Glide.Core;
 
 namespace Glide.App.Settings;
@@ -32,6 +33,9 @@ public sealed class SettingsWindow : Window
     /// What the provider panel was built for, to notice changes made elsewhere.
     private string shownModel = "";
     private int generation;
+    private readonly ScrollViewer scroll;
+    /// Stops what the current controls started, before they are rebuilt or closed.
+    private readonly List<Action> cleanups = [];
 
     public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null) : this(settings, keys, voiceStatus, microphoneTest, false) { }
 
@@ -50,7 +54,6 @@ public sealed class SettingsWindow : Window
 #pragma warning disable WPF0001
         ThemeMode = ThemeMode.System;
 #pragma warning restore WPF0001
-        Title = setup ? "Welcome to Glide" : "Glide settings";
         FontFamily = new("Segoe UI Variable Text, Segoe UI");
         FontSize = 14;
         Width = 640;
@@ -59,12 +62,30 @@ public sealed class SettingsWindow : Window
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var body = new StackPanel { Margin = new(24, 8, 24, 24) };
+        scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        AutomationProperties.SetName(scroll, "Settings");
+        void Build()
+        {
+            foreach (var c in cleanups) c();
+            cleanups.Clear();
+            flushes.Clear();
+            Title = Brand.T(setup ? "Welcome to Wlide" : "Wlide settings");
+            Brand.Apply(this);
+            var body = new StackPanel { Margin = new(24, 8, 24, 24) };
+            Fill(body);
+            scroll.Content = body;
+        }
+        void Fill(StackPanel body)
+        {
         if (setup) body.Children.Add(Intro());
         BuildProvider(body);
         BuildBehaviour(body);
         BuildVoice(body, voiceStatus, microphoneTest);
+        BuildName(body);
         BuildApp(body);
+        }
+        Build();
+        Brand.Changed += Build;
 
         var done = Button("Done", "Done", Close);
         done.IsCancel = true;
@@ -76,8 +97,6 @@ public sealed class SettingsWindow : Window
         var root = new DockPanel();
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
-        var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        AutomationProperties.SetName(scroll, "Settings");
         root.Children.Add(scroll);
         Content = root;
 
@@ -86,6 +105,8 @@ public sealed class SettingsWindow : Window
         Closed += (_, _) =>
         {
             generation++;
+            foreach (var c in cleanups) c();
+            Brand.Changed -= Build;
             settings.Changed -= OnSettingsChanged;
             if (setup) settings.HasCompletedSetup = true;
         };
@@ -105,9 +126,9 @@ public sealed class SettingsWindow : Window
     private UIElement Intro()
     {
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock { Text = "Welcome to Glide", FontSize = 24, FontWeight = FontWeights.SemiBold });
-        panel.Children.Add(Note("Glide lets an AI model use your PC with you. Type or talk; it clicks, types and points things out while you watch."));
-        panel.Children.Add(Note($"Press {settings.HotKey.DisplayName} anywhere to type to Glide{(settings.VoiceHotKey is { } talk ? $", or {talk.DisplayName} to talk" : "")}. Press Esc twice to stop it. Pick an AI below to get started."));
+        panel.Children.Add(new TextBlock { Text = Brand.T("Welcome to Wlide"), FontSize = 24, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(Note("Wlide lets an AI model use your PC with you. Type or talk; it clicks, types and points things out while you watch."));
+        panel.Children.Add(Note($"Press {settings.HotKey.DisplayName} anywhere to type to Wlide{(settings.VoiceHotKey is { } talk ? $", or {talk.DisplayName} to talk" : "")}. Press Esc twice to stop it. Pick an AI below to get started."));
         var border = new Border { Child = panel, Padding = new(16), Margin = new(0, 8, 0, 0), CornerRadius = new(8), BorderThickness = new(1) };
         border.SetResourceReference(Border.BorderBrushProperty, "ControlElevationBorderBrush");
         border.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
@@ -195,8 +216,8 @@ public sealed class SettingsWindow : Window
             Check();
         });
         Row(provider, "CLI path", WithButton(Named(path, "CLI path"), browse));
-        Row(provider, "", Note("Leave the path empty to find it automatically. Glide uses the Claude Code you already use, with your subscription. If it isn't signed in, run claude in a terminal once and sign in."));
-        Row(provider, "", Note("What Glide sees on screen is sent to Anthropic; password fields never are."));
+        Row(provider, "", Note("Leave the path empty to find it automatically. Wlide uses the Claude Code you already use, with your subscription. If it isn't signed in, run claude in a terminal once and sign in."));
+        Row(provider, "", Note("What Wlide sees on screen is sent to Anthropic; password fields never are."));
         Check();
     }
 
@@ -218,10 +239,10 @@ public sealed class SettingsWindow : Window
 
         // Listing works without a key only where the list is public or the server is local.
         bool CanList() => !settings.NeedsBaseUrl(preset) && (keys.HasKey(id) || !settings.RequiresApiKey(preset) || preset.ModelsUrl is not null);
-        string? Blocker() => settings.ProviderSetupProblem(preset, CurrentModel(), keys.HasKey(id))?.Replace(" in Glide Settings", "");
+        string? Blocker() => settings.ProviderSetupProblem(preset, CurrentModel(), keys.HasKey(id))?.Replace(" in Wlide Settings", "");
         void Update()
         {
-            privacy.Text = settings.PrivacyNote(preset);
+            privacy.Text = Brand.T(settings.PrivacyNote(preset));
             blocker.Text = Blocker() ?? "";
             test.IsEnabled = !testing && Blocker() is null;
             refresh.IsEnabled = !refreshing && CanList();
@@ -343,7 +364,7 @@ public sealed class SettingsWindow : Window
             Enum.GetValues<ProviderImageMode>().Select(m => (m, m.DisplayName())), settings.ImageMode(preset), m => settings.SetImageMode(m, preset)));
         Row(provider, "", Note(preset.IsTextOnly(CurrentModel())
             ? $"Automatic: {CurrentModel()} can't read images, so it gets the element list only."
-            : "Automatic: screenshots are sent when needed; if the model rejects images, Glide falls back to the element list."));
+            : "Automatic: screenshots are sent when needed; if the model rejects images, Wlide falls back to the element list."));
 
         test = Button("Test connection", "Test connection", Test);
         Row(provider, "", Stack(test, blocker, result));
@@ -360,7 +381,7 @@ public sealed class SettingsWindow : Window
         if (keys.KeyIsFromEnvironment(id)) return Note($"Using the key from {SecretStore.EnvironmentVariable(id)} in the environment.");
 
         var box = Named(new PasswordBox(), "API key");
-        var error = Note(keys.ReadFailed(id) ? "Glide couldn't read the key from Windows Credential Manager. Save the key again." : "");
+        var error = Note(keys.ReadFailed(id) ? "Wlide couldn't read the key from Windows Credential Manager. Save the key again." : "");
         error.Opacity = 1;
         error.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
         void Store(string value)
@@ -460,7 +481,7 @@ public sealed class SettingsWindow : Window
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => status.Text = voiceStatus();
         timer.Start();
-        Closed += (_, _) => timer.Stop();
+        cleanups.Add(timer.Stop);
     }
 
     /// A meter that shows whether the microphone hears you, with the settings above applied live.
@@ -496,17 +517,54 @@ public sealed class SettingsWindow : Window
             }
             catch (InvalidOperationException e) { status.Text = e.Message; }
         });
-        Closed += (_, _) => Stop();
+        cleanups.Add(Stop);
         return Stack(button, meter, status);
+    }
+
+    private void BuildName(Panel body)
+    {
+        body.Children.Add(Header("Name and icon"));
+        var name = new TextBox { Text = settings.AppName, MaxLength = 30 };
+        // On Enter or when leaving the box, not on every letter: the whole window takes the new name.
+        void Rename() { if (settings.AppName != name.Text.Trim()) { settings.AppName = name.Text; Brand.SetName(settings.AppName); } }
+        name.LostKeyboardFocus += (_, _) => Dispatcher.BeginInvoke(Rename);
+        name.KeyDown += (_, e) => { if (e.Key == Key.Enter) Rename(); };
+        flushes.Add(Rename);
+        Row(body, "Name", Named(name, "Name"));
+
+        var preview = new Image { Source = Brand.Image, Width = 48, Height = 48, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 4, 0, 4) };
+        var status = Note("");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var buttons = new WrapPanel();
+        void Add(string text, Action click) { var b = Button(text, text, click); b.Margin = new(0, 4, 8, 4); buttons.Children.Add(b); }
+        Add("Choose picture…", () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif|All files|*.*" };
+            if (dialog.ShowDialog(this) != true) return;
+            try { Brand.SetIcon(dialog.FileName); } catch (InvalidOperationException e) { status.Text = e.Message; }
+        });
+        Add("Reset name and icon", () =>
+        {
+            name.Text = GlideSettings.DefaultName;
+            Rename();
+            if (Brand.HasOwnIcon) Brand.ResetIcon();
+        });
+        Add("Create desktop shortcut", () =>
+        {
+            Rename();
+            try { status.Text = $"“{Brand.CreateShortcut()}” is on your desktop."; }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or System.IO.IOException or UnauthorizedAccessException) { status.Text = "Couldn't create the shortcut: " + e.Message; }
+        });
+        Row(body, "Icon", Stack(preview, buttons, status));
     }
 
     private void BuildApp(Panel body)
     {
         body.Children.Add(Header("App"));
-        Row(body, "Type to Glide", ShortcutPicker("Change typing shortcut", "opens Glide to type", Shortcut.Suggestions, () => settings.HotKey, s => settings.HotKey = s, () => settings.VoiceHotKey, "talking"));
-        Row(body, "Talk to Glide", ShortcutPicker("Change talking shortcut", "opens Glide listening", Shortcut.VoiceSuggestions, () => settings.VoiceHotKey, s => settings.VoiceHotKey = s, () => settings.HotKey, "typing"));
+        Row(body, "Type to Wlide", ShortcutPicker("Change typing shortcut", "opens Wlide to type", Shortcut.Suggestions, () => settings.HotKey, s => settings.HotKey = s, () => settings.VoiceHotKey, "talking"));
+        Row(body, "Talk to Wlide", ShortcutPicker("Change talking shortcut", "opens Wlide listening", Shortcut.VoiceSuggestions, () => settings.VoiceHotKey, s => settings.VoiceHotKey = s, () => settings.HotKey, "typing"));
         Row(body, "", Check("Start with Windows", settings.StartWithWindows, v => settings.StartWithWindows = v));
-        Row(body, "", Check("Hide Glide from screenshots and screen sharing", settings.HideFromScreenCapture, v => settings.HideFromScreenCapture = v));
+        Row(body, "", Check("Hide Wlide from screenshots and screen sharing", settings.HideFromScreenCapture, v => settings.HideFromScreenCapture = v));
     }
 
     /// Shows the shortcut, records a new one, and offers ones that are free.
@@ -537,7 +595,7 @@ public sealed class SettingsWindow : Window
             string? problem = s.Problem() ?? (s == other() ? $"{s.DisplayName} is already your shortcut for {otherUse}. Try another one." : null) ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
             if (problem is null) set(s);
             Stop();
-            status.Text = problem ?? $"{s.DisplayName} is free, and now {does}.";
+            status.Text = problem ?? Brand.T($"{s.DisplayName} is free, and now {does}.");
             Offer();
             Reveal();
         }
@@ -554,7 +612,7 @@ public sealed class SettingsWindow : Window
         change.MinWidth = 220;
         change.HorizontalAlignment = HorizontalAlignment.Left;
         Deactivated += (_, _) => { if (recorder is not null) Stop(); };
-        Closed += (_, _) => Stop();
+        cleanups.Add(Stop);
         status.Text = get() is { } now && !HotKey.IsFree(now) ? $"{now.DisplayName} is used by another app. Click to set your own, or pick a free one:" : "Click to set your own.";
         Offer();
         return Stack(change, status, free);
@@ -583,7 +641,7 @@ public sealed class SettingsWindow : Window
 
     private static TextBlock Note(string text)
     {
-        var note = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Opacity = 0.75, Margin = new(0, 2, 0, 2) };
+        var note = new TextBlock { Text = Brand.T(text), TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Opacity = 0.75, Margin = new(0, 2, 0, 2) };
         // Empty notes take no room.
         var style = new Style(typeof(TextBlock));
         style.Triggers.Add(new Trigger { Property = TextBlock.TextProperty, Value = "", Setters = { new Setter(VisibilityProperty, Visibility.Collapsed) } });
@@ -598,7 +656,7 @@ public sealed class SettingsWindow : Window
         grid.ColumnDefinitions.Add(new() { Width = new(170) });
         grid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         if (label.Length > 0)
-            grid.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, Margin = new(0, 7, 12, 0) });
+            grid.Children.Add(new TextBlock { Text = Brand.T(label), TextWrapping = TextWrapping.Wrap, Margin = new(0, 7, 12, 0) });
         Grid.SetColumn(control, 1);
         grid.Children.Add(control);
         parent.Children.Add(grid);
@@ -639,6 +697,7 @@ public sealed class SettingsWindow : Window
 
     private static CheckBox Check(string text, bool on, Action<bool> changed)
     {
+        text = Brand.T(text);
         var box = Named(new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on }, text);
         box.Click += (_, _) => changed(box.IsChecked == true);
         return box;

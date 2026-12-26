@@ -352,7 +352,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
                 }
                 waveInClose(h);
                 closed();
-            }) { IsBackground = true, Name = "Glide microphone" };
+            }) { IsBackground = true, Name = "Wlide microphone" };
             thread.Start();
         }
 

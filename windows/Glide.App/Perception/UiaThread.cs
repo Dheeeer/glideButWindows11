@@ -12,7 +12,7 @@ internal static class UiaThread
         public readonly BlockingCollection<Action> Queue = new();
         public Worker()
         {
-            var t = new Thread(() => { foreach (var a in Queue.GetConsumingEnumerable()) a(); }) { IsBackground = true, Name = "Glide UI Automation" };
+            var t = new Thread(() => { foreach (var a in Queue.GetConsumingEnumerable()) a(); }) { IsBackground = true, Name = "Wlide UI Automation" };
             t.SetApartmentState(ApartmentState.MTA);
             t.Start();
         }

@@ -14,6 +14,9 @@ public static class InstantCommands
     ///   so they all go to the model, which hands activation back first. Scrolls and `open` stay instant.
     /// - lastScroll: The last instant scroll and when it ran, for "again" / "more". `now` and `At` must use the
     ///   same clock; `now` defaults to UtcNow.
+    /// The user's own name for the app: "Jarvis, open Notepad".
+    public static string AssistantName { get; set; } = "Wlide";
+
     public static IReadOnlyList<GlideAction>? Actions(string instruction, string? frontmostAppId = null, bool frontIsSelf = false,
         (DateTime At, int Dy)? lastScroll = null, DateTime? now = null)
     {
@@ -165,7 +168,7 @@ public static class InstantCommands
     private static string Normalized(string instruction)
     {
         string t = StripPunctuation(instruction.Trim()).ToLowerInvariant();
-        foreach (string prefix in new[] { "please ", "can you ", "could you ", "hey glide ", "glide " })
+        foreach (string prefix in new[] { "please ", "can you ", "could you ", "hey glide ", "glide ", "hey wlide ", "wlide ", $"hey {AssistantName.ToLowerInvariant()} ", $"{AssistantName.ToLowerInvariant()} " })
             if (t.StartsWith(prefix, StringComparison.Ordinal)) t = t[prefix.Length..];
         foreach (string suffix in new[] { " please", " for me" })
             if (t.EndsWith(suffix, StringComparison.Ordinal)) t = t[..^suffix.Length];

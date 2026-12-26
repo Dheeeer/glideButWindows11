@@ -1,5 +1,5 @@
 # The way a person uses it: Glide runs with its bar, the shortcut opens it, words are typed, a question is approved
-# with the keyboard, and Esc Esc stops a task. Usage: bar.ps1 <Glide.exe> <output folder>
+# with the keyboard, and Esc Esc stops a task. Usage: bar.ps1 <Wlide.exe> <output folder>
 param([string]$Glide, [string]$Out)
 $failed = 0
 function Expect($what, $ok) { if ($ok) { Write-Host "PASS $what" } else { Write-Host "FAIL $what"; $script:failed++ } }
@@ -25,7 +25,7 @@ function Wait-Log($pattern, $seconds) {
   return $false
 }
 
-New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Glide" | Out-Null
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Wlide" | Out-Null
 # Setting a shortcut: this script plays the other app that already has Ctrl+Alt+J.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 function Find($name) {
@@ -33,9 +33,19 @@ function Find($name) {
   [System.Windows.Automation.AutomationElement]::RootElement.FindFirst("Descendants", $c)
 }
 $held = [Keys]::RegisterHotKey([IntPtr]::Zero, 77, 3, 0x4A); Write-Host "holding Ctrl+Alt+J: $held"
-$cfg = "$env:LOCALAPPDATA\Glide\settings.json"
-Set-Content $cfg '{"hideFromScreenCapture": false}'
+$cfg = "$env:LOCALAPPDATA\Wlide\settings.json"
+Set-Content $cfg '{"hideFromScreenCapture": false, "appName": "Jarvis"}'
+# The user's own name and icon: a green disc.
+$i = New-Object System.Drawing.Bitmap 256, 256; $g = [System.Drawing.Graphics]::FromImage($i); $g.FillEllipse([System.Drawing.Brushes]::SeaGreen, 8, 8, 240, 240); $i.Save("$env:LOCALAPPDATA\Wlide\icon.png"); $g.Dispose(); $i.Dispose()
 $app = Start-Process $Glide -PassThru; Start-Sleep 7
+Shot "ui-0name"
+Expect "the name is used in the bar and windows" (($null -ne (Find "Ask Jarvis")) -and ($null -ne (Find "Welcome to Jarvis")))
+$box = Find "Name"; $box.SetFocus()
+$box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("Friday")
+(Find "Done").SetFocus(); Start-Sleep 2
+Expect "renaming applies right away" (($null -ne (Find "Ask Friday")) -and ($null -ne (Find "Welcome to Friday")))
+(Find "Create desktop shortcut").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; Shot "ui-0renamed"
+Expect "the desktop shortcut has the name" (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Friday.lnk")
 $button = Find "Change typing shortcut"
 Expect "the shortcut button is in Settings" ($null -ne $button)
 $button.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() 2>$null
@@ -54,7 +64,8 @@ Expect "both shortcuts can't be the same" ($null -ne (Find "Ctrl+Shift+F9 is alr
 Expect "Glide holds the new shortcut" (-not [Keys]::RegisterHotKey([IntPtr]::Zero, 78, 6, 0x78))
 Stop-Process $app -Force; Start-Sleep 1
 
-Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Glide\settings.json"
+Remove-Item "$env:LOCALAPPDATA\Wlide\icon.png"
+Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Wlide\settings.json"
 ConvertTo-Json @(
   "type ""typed through the bar""`nlook",
   "confirm ""Add the second part?""`ntype "" and approved""`nlook",
@@ -92,7 +103,7 @@ Expect "Esc Esc stopped the task" ($final -notmatch "MUST NOT APPEAR" -and $fina
 Expect "Glide is still running" (-not $app.HasExited)
 Stop-Process $app, $server -Force -ErrorAction SilentlyContinue
 Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
-Get-Content "$env:LOCALAPPDATA\Glide\glide.log" -ErrorAction SilentlyContinue
+Get-Content "$env:LOCALAPPDATA\Wlide\wlide.log" -ErrorAction SilentlyContinue
 
 # Speech at full volume, then faint and with noise, as from a microphone far away.
 foreach ($c in @(@("normal", ""), @("faint", "--volume 0.01"), @("faint in noise", "--volume 0.02 --hiss 15"), @("no isolation", "--volume 0.01 --no-isolation"))) {

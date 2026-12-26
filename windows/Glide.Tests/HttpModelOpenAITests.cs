@@ -59,9 +59,9 @@ public sealed class HttpModelOpenAIConfigTests
         {
             var c = ModelPreset.Anthropic.MakeConfig(apiKey: Key);
             c.ApiKeyHeader = style;
-            c.ExtraHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer smuggled", ["X-Title"] = "Glide" };
+            c.ExtraHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer smuggled", ["X-Title"] = "Wlide" };
             var r = Request(c);
-            Check.True(H(r, "Authorization") is null && H(r, "x-api-key") == Key && H(r, "X-Title") == "Glide");
+            Check.True(H(r, "Authorization") is null && H(r, "x-api-key") == Key && H(r, "X-Title") == "Wlide");
         }
         var openAiStyle = new HttpModelConfig(ModelBackend.OpenAI, new Uri("https://api.anthropic.com/v1/"), "claude-haiku-5-5", Key);
         Check.Null(H(Request(openAiStyle), "Authorization"));
@@ -217,9 +217,9 @@ public sealed class HttpModelOpenAIConfigTests
         var gemini = ModelPreset.Gemini.MakeConfig(apiKey: Key);
         var router = ModelPreset.OpenRouter.MakeConfig(apiKey: Key);
         static string M(int status, string body, HttpModelConfig c) => HttpModelErrors.Message(HttpModelErrors.Failure(status, body), c);
-        Check.Equal("OpenAI rejected the API key (invalid api key). Check it in Glide Settings.",
+        Check.Equal("OpenAI rejected the API key (invalid api key). Check it in Wlide Settings.",
             M(401, $$$"""{"error":{"message":"Incorrect API key provided: {{{Key}}}.","type":"invalid_request_error","code":"invalid_api_key"}}""", openai));
-        Check.Equal("Google Gemini rejected the API key (invalid api key). Check it in Glide Settings.",
+        Check.Equal("Google Gemini rejected the API key (invalid api key). Check it in Wlide Settings.",
             M(400, """[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]""", gemini));
         foreach (var (status, body, config, expected) in new[]
         {
@@ -231,7 +231,7 @@ public sealed class HttpModelOpenAIConfigTests
             (403, """{"error":{"code":403,"message":"PERMISSION_DENIED","status":"PERMISSION_DENIED"}}""", gemini, "Google Gemini rejected the API key"),
         }) Check.Contains(expected, M(status, body, config));
         Check.Contains("OpenRouter had a server error (HTTP 502)", HttpModelErrors.Message(new HttpModelFailure.Api(null, null, "Upstream", 502), router));
-        Check.Equal("Couldn't connect to LM Studio at localhost:1234. Start its local server (in LM Studio: Developer tab, Start Server) and check the base URL in Glide Settings.",
+        Check.Equal("Couldn't connect to LM Studio at localhost:1234. Start its local server (in LM Studio: Developer tab, Start Server) and check the base URL in Wlide Settings.",
             HttpModelErrors.TransportMessage(TransportError.CannotConnect, ModelPreset.LMStudio.MakeConfig("m")));
     }
 
@@ -326,7 +326,7 @@ public sealed class HttpModelOpenAISessionTests : HttpSessionTestBase
         Check.Equal("OpenAI rejected the request (400). Details: Invalid model",
             await FailingTurn(Stub.Json(200, """{"error":{"message":"Invalid model","type":"invalid_request_error"}}""")));
         Config = ModelPreset.Gemini.MakeConfig(apiKey: Key);
-        Check.Equal("Google Gemini rejected the API key (invalid api key). Check it in Glide Settings.",
+        Check.Equal("Google Gemini rejected the API key (invalid api key). Check it in Wlide Settings.",
             await FailingTurn(Stub.Json(400, """[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]""")));
         Check.Equal(3, Server.Chats.Count);
     }
@@ -369,7 +369,7 @@ public sealed class HttpModelOpenAISessionTests : HttpSessionTestBase
         Check.False((await Turn("A", Jpeg1)).IsError);
         Check.Seq([true, false], Server.Chats.Select(q => q.Body.Contains("\"image\"")));
         var q = Server.Chats[1];
-        Check.True(q.Header("authorization") == $"Bearer {Key}" && q.Header("x-api-key") is null && q.Header("X-Title") == "Glide");
+        Check.True(q.Header("authorization") == $"Bearer {Key}" && q.Header("x-api-key") is null && q.Header("X-Title") == "Wlide");
     }
 
     [Test]
@@ -393,7 +393,7 @@ public sealed class HttpModelOpenAISessionTests : HttpSessionTestBase
             Check.True((await HttpModelSession.TestConnection(c, Server)).Ok);
         Server.Enqueue(Stub.Json(400, """{"error":{"message":"Unrecognized request argument supplied: reasoning_effort","type":"invalid_request_error"}}"""));
         Check.True((await HttpModelSession.TestConnection(ModelPreset.Gemini.MakeConfig(apiKey: Key), Server)).Ok);
-        Check.Equal("Add your Groq API key in Glide Settings.", (await HttpModelSession.TestConnection(ModelPreset.Groq.MakeConfig(), Server)).Message);
+        Check.Equal("Add your Groq API key in Wlide Settings.", (await HttpModelSession.TestConnection(ModelPreset.Groq.MakeConfig(), Server)).Message);
         Check.Equal(6, Server.Chats.Count);
     }
 
@@ -412,7 +412,7 @@ public sealed class HttpModelOpenAISessionTests : HttpSessionTestBase
         Server.Gets["/api/v1/models"] = Stub.Json(200, """{"data":[{"id":"moonshotai/kimi-k3"}]}""");
         await HttpModelSession.ListModels(ModelPreset.OpenRouter.MakeConfig(), ModelPreset.OpenRouter.ModelsUrl, Server);
         q = Server.Requests[^1];
-        Check.True(q.Header("authorization") is null && q.Header("X-Title") == "Glide");
+        Check.True(q.Header("authorization") is null && q.Header("X-Title") == "Wlide");
     }
 
     [Test]
@@ -428,16 +428,16 @@ public sealed class HttpModelOpenAISessionTests : HttpSessionTestBase
             catch (ModelListingException e) { return e.Message; }
         }
         Server.Gets["/v1/models"] = Stub.Json(401, """{"error":{"message":"Incorrect API key provided","type":"invalid_request_error","code":"invalid_api_key"}}""");
-        Check.Equal("OpenAI rejected the API key (invalid api key). Check it in Glide Settings.", await Error(Config!));
+        Check.Equal("OpenAI rejected the API key (invalid api key). Check it in Wlide Settings.", await Error(Config!));
         Check.Equal("MiniMax doesn't offer a model list at /anthropic/v1/models (404). Type the model name instead.",
             await Error(ModelPreset.MiniMax.MakeConfig(apiKey: Key)));
         Server.Gets["/models"] = Stub.Json(401, """{"error":{"message":"Authentication Fails"}}""");
-        Check.Equal("Add your DeepSeek API key in Glide Settings.", await Error(ModelPreset.DeepSeek.MakeConfig(), ModelPreset.DeepSeek.ModelsUrl));
+        Check.Equal("Add your DeepSeek API key in Wlide Settings.", await Error(ModelPreset.DeepSeek.MakeConfig(), ModelPreset.DeepSeek.ModelsUrl));
         int before = Server.Requests.Count;
-        Check.Equal("Add your Groq API key in Glide Settings.", await Error(ModelPreset.Groq.MakeConfig()));
+        Check.Equal("Add your Groq API key in Wlide Settings.", await Error(ModelPreset.Groq.MakeConfig()));
         Check.Equal(before, Server.Requests.Count);
         Server.Gets["/v1/models"] = Stub.Json(200, "<html>hello</html>");
-        Check.Equal("OpenAI sent a model list Glide couldn't read. Type the model name instead.", await Error(Config!));
+        Check.Equal("OpenAI sent a model list Wlide couldn't read. Type the model name instead.", await Error(Config!));
         Server.Everything = Stub.Refused();
         Check.Contains("Couldn't connect to LM Studio at localhost:1234.", await Error(ModelPreset.LMStudio.MakeConfig()));
         Check.Equal("Ollama isn't running. Open the Ollama app or run: ollama serve", await Error(ModelPreset.Ollama.MakeConfig()));

@@ -93,8 +93,7 @@ public static class OpenCodeCli
     }
 
     /// Where Glide keeps OpenCode's working folder, config folder and server pid.
-    public static string SupportDirectory() => Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Glide", "OpenCode");
+    public static string SupportDirectory() => Path.Combine(AppFolder.Path, "OpenCode");
 
     /// Glide's system prompt plus the example exchange (OpenCode keeps the conversation itself, so the
     /// example can't be sent as earlier messages).
@@ -114,7 +113,7 @@ public static class OpenCodeCli
     {
         var agent = new JsonObject
         {
-            ["description"] = "Glide: controls the PC with line commands",
+            ["description"] = "Wlide: controls the PC with line commands",
             ["mode"] = "primary",
             ["permission"] = new JsonObject { ["*"] = "deny", ["read"] = "ask" },
             ["prompt"] = agentPrompt,

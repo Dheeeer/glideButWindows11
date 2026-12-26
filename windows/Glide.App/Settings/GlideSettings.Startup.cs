@@ -17,7 +17,7 @@ public sealed partial class GlideSettings
             try
             {
                 using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-                return key?.GetValue("Glide") is string;
+                return key?.GetValue("Wlide") is string || key?.GetValue("Glide") is string;
             }
             catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException) { return false; }
         }
@@ -27,8 +27,9 @@ public sealed partial class GlideSettings
             try
             {
                 using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-                if (value) key.SetValue("Glide", $"\"{exe}\"");
-                else key.DeleteValue("Glide", false);
+                if (value) key.SetValue("Wlide", $"\"{exe}\"");
+                else key.DeleteValue("Wlide", false);
+                key.DeleteValue("Glide", false); // from before the rename
             }
             catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException)
             {
@@ -37,5 +38,18 @@ public sealed partial class GlideSettings
             }
             Changed?.Invoke();
         }
+    }
+
+    /// Points an existing startup entry at this program: it may have been moved, updated, or still be called Glide.
+    public void RepairStartup()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);
+            if (key is null || Environment.ProcessPath is not { } exe || (key.GetValue("Wlide") ?? key.GetValue("Glide")) is not string) return;
+            key.SetValue("Wlide", $"\"{exe}\"");
+            key.DeleteValue("Glide", false);
+        }
+        catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException) { Log.Info("settings", e.Message); }
     }
 }

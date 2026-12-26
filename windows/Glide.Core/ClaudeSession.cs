@@ -267,7 +267,7 @@ internal sealed class ClaudeChildProcess
                     // We run without tools, so nothing should ask; decline at once so the CLI never waits.
                     if (e is ModelEvent.ControlRequest request)
                         child.Write(() => ClaudeStreamEncoder.ControlError(request.RequestId,
-                            $"Glide doesn't support {(request.Subtype.Length == 0 ? "this request" : request.Subtype)}"));
+                            $"Wlide doesn't support {(request.Subtype.Length == 0 ? "this request" : request.Subtype)}"));
                     events.Add(e);
                 }
                 if (events.Count > 0) context.Post(_ => onEvents(events), null);

@@ -131,7 +131,7 @@ internal static class DebugCommands
             await Shot("3working", b => { b.AgentTaskStarted("Reply to Sam saying I'll be ten minutes late"); b.AgentPhaseChanged(AgentPhase.Acting); b.AgentActivity("Click “Send”"); });
             await Shot("4confirm", b => { b.AgentTaskStarted("Reply to Sam saying I'll be ten minutes late"); b.AgentPhaseChanged(AgentPhase.Confirming); _ = b.AgentConfirm("Send the message to Sam?"); });
             await Shot("5done", b => { b.AgentTaskStarted("Where do I turn on dark mode?"); b.AgentPhaseChanged(AgentPhase.Thinking); b.AgentSaid("Pick Dark in the list I circled."); b.AgentPhaseChanged(AgentPhase.Idle); });
-            await Shot("6error", b => { b.AgentTaskStarted("Open Spotify"); b.AgentError("Add your DeepSeek API key in Glide Settings."); });
+            await Shot("6error", b => { b.AgentTaskStarted("Open Spotify"); b.AgentError("Add your DeepSeek API key in Wlide Settings."); });
             await Shot("7voice", b => { b.SetListening(true); b.SetLevel(0.8); });
         }
         return 0;

@@ -111,6 +111,8 @@ public sealed partial class GlideSettings
     public const string ClaudeProviderId = "claude";
 
     public event Action? Changed;
+    /// What the app calls itself unless the user picks another name.
+    public const string DefaultName = "Wlide";
 
     private readonly string path;
 
@@ -125,11 +127,11 @@ public sealed partial class GlideSettings
     private bool speakReplies, keepDrawings = true, pauseOnUserInput = true, instantCommands = true, hideFromScreenCapture = true, hasCompletedSetup;
     private Shortcut hotKey = Shortcut.Default;
     private Shortcut? voiceHotKey;
+    private string appName = DefaultName;
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
-    public static string DefaultDirectory => Path.Combine(Environment.GetFolderPath(
-        Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "Glide");
+    public static string DefaultDirectory => AppFolder.Path;
 
     public static GlideSettings Load() => new(null);
 
@@ -183,6 +185,8 @@ public sealed partial class GlideSettings
     public bool InstantCommands { get => instantCommands; set => Set(ref instantCommands, value); }
     public bool HideFromScreenCapture { get => hideFromScreenCapture; set => Set(ref hideFromScreenCapture, value); }
     public bool HasCompletedSetup { get => hasCompletedSetup; set => Set(ref hasCompletedSetup, value); }
+    /// The user's own name for the app, shown everywhere in it.
+    public string AppName { get => appName; set => Set(ref appName, value.Trim() is { Length: > 0 } n ? n[..Math.Min(n.Length, 30)] : DefaultName); }
     public BarAnchor BarAnchor { get => barAnchor; set => Set(ref barAnchor, value); }
 
     public AgentSettings AgentSettings => new()
@@ -252,10 +256,10 @@ public sealed partial class GlideSettings
     /// What keeps an API provider from working, as a sentence for the user, or null. Local checks only.
     public string? ProviderSetupProblem(ModelPreset preset, string model, bool hasKey)
     {
-        if (NeedsBaseUrl(preset)) return $"Enter the base URL for {preset.Title} in Glide Settings.";
+        if (NeedsBaseUrl(preset)) return $"Enter the base URL for {preset.Title} in Wlide Settings.";
         var name = preset.MakeConfig(model, baseUrl: BaseUrl(preset)).ProviderName;
-        if (RequiresApiKey(preset) && !hasKey) return $"Add your {name} API key in Glide Settings.";
-        return model.Trim().Length == 0 ? $"Choose a model for {name} in Glide Settings." : null;
+        if (RequiresApiKey(preset) && !hasKey) return $"Add your {name} API key in Wlide Settings.";
+        return model.Trim().Length == 0 ? $"Choose a model for {name} in Wlide Settings." : null;
     }
 
     /// What the selected API model still needs (null also for Claude Code models).
@@ -290,15 +294,15 @@ public sealed partial class GlideSettings
     {
         var url = BaseUrl(preset);
         if (preset.Backend == ModelBackend.OpenCode)
-            return "With OpenCode, what Glide sees on screen goes through OpenCode to the model's provider (for free models, OpenCode's partners); password fields never are.";
+            return "With OpenCode, what Wlide sees on screen goes through OpenCode to the model's provider (for free models, OpenCode's partners); password fields never are.";
         bool loopback = HttpModelConfig.IsLoopback(url);
-        if (preset.IsLocal && loopback) return "Runs on this PC: what Glide sees on screen stays on your computer.";
+        if (preset.IsLocal && loopback) return "Runs on this PC: what Wlide sees on screen stays on your computer.";
         var keyNote = preset.IsLocal ? "" : "Keys are stored in Windows Credential Manager. ";
         var destination = NeedsBaseUrl(preset) ? "the server you enter above"
             : preset.IsLocal ? $"the {preset.Title} server at {url.Authority}"
             : preset.MakeConfig(LastModel(preset), baseUrl: url).ProviderName;
         var transport = url.Scheme == "http" && !loopback && !NeedsBaseUrl(preset) ? " over an unencrypted (http) connection" : "";
-        return $"{keyNote}With this provider, what Glide sees on screen is sent to {destination}{transport}; password fields never are.";
+        return $"{keyNote}With this provider, what Wlide sees on screen is sent to {destination}{transport}; password fields never are.";
     }
 
     /// Accepts "host:port/path" too: http:// for this PC, the local network and bare host names, else
@@ -408,6 +412,7 @@ public sealed partial class GlideSettings
         hideFromScreenCapture = Value("hideFromScreenCapture", hideFromScreenCapture);
         hasCompletedSetup = Value("hasCompletedSetup", hasCompletedSetup);
         barAnchor = Choice("barAnchor", barAnchor);
+        if (Value("appName", "").Trim() is { Length: > 0 and <= 30 } name) appName = name;
         Map("providerBaseURLs", baseUrls);
         Map("providerImageModes", imageModes);
         Map("providerModels", providerModels);
@@ -425,7 +430,7 @@ public sealed partial class GlideSettings
             ["afterCommand"] = afterCommand.ToString(), ["voiceIsolation"] = voiceIsolation, ["automaticVolume"] = automaticVolume,
             ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
-            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(),
+            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName,
             ["providerBaseURLs"] = Object(baseUrls), ["providerImageModes"] = Object(imageModes), ["providerModels"] = Object(providerModels),
         };
         AtomicFile.Write(path, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));

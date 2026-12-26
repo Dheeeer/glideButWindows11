@@ -78,7 +78,7 @@ internal sealed class UserActivityMonitor : IDisposable
             UnhookWindowsHookEx(b);
             GC.KeepAlive(mouse);
             GC.KeepAlive(keys);
-        }) { IsBackground = true, Name = "Glide input hooks", Priority = ThreadPriority.AboveNormal };
+        }) { IsBackground = true, Name = "Wlide input hooks", Priority = ThreadPriority.AboveNormal };
         t.Start();
         ready.Wait(1000);
     }

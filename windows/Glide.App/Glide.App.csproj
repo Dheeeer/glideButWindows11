@@ -2,14 +2,17 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>Glide</AssemblyName>
+    <AssemblyName>Wlide</AssemblyName>
+    <Product>Wlide</Product>
+    <AssemblyTitle>Wlide</AssemblyTitle>
+    <Company>Wlide</Company>
     <RootNamespace>Glide.App</RootNamespace>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon Condition="Exists('Glide.ico')">Glide.ico</ApplicationIcon>
+    <ApplicationIcon Condition="Exists('Wlide.ico')">Wlide.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -17,7 +20,7 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../Glide.Core/Glide.Core.csproj" /></ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Glide.ico" Condition="Exists('Glide.ico')" LogicalName="Glide.ico" />
+    <EmbeddedResource Include="Wlide.ico" Condition="Exists('Wlide.ico')" LogicalName="Wlide.ico" />
     <Using Remove="System.Windows.Forms" /><Using Remove="System.Drawing" />
   </ItemGroup>
 </Project>

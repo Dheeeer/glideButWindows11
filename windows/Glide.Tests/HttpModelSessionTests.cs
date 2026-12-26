@@ -264,7 +264,7 @@ public sealed class HttpModelConfigAndHistoryTests
             new HttpModelFailure.Api(status, type, message, code);
         static HttpModelFailure T(TransportError code) => new HttpModelFailure.Transport(code);
         var auth = HttpModelErrors.Message(Api(401, "authentication_error", "invalid x-api-key"), mm);
-        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Glide Settings.", auth);
+        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Wlide Settings.", auth);
         Check.True(new TurnResult { IsError = true, Text = auth }.LooksLikeAuthError);
         Check.Equal(auth, HttpModelErrors.Message(Api(null, message: "login fail", code: 1004), mm));
         (HttpModelFailure, HttpModelConfig, string)[] cases =
@@ -412,7 +412,7 @@ public sealed class HttpModelSessionTests : HttpSessionTestBase
     [Test]
     public async Task ErrorStatusesAndStreamFailures()
     {
-        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Glide Settings.",
+        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Wlide Settings.",
             await FailingTurn(Stub.Json(401, $$$"""{"type":"error","error":{"type":"authentication_error","message":"{{{Key}}}"}}""")));
         Check.Equal("MiniMax is rate limiting requests (429). Wait a moment, then try again. Details: Too many requests",
             await FailingTurn(Stub.Json(429, """{"type":"error","error":{"type":"rate_limit_error","message":"Too many requests"}}""")));
@@ -421,7 +421,7 @@ public sealed class HttpModelSessionTests : HttpSessionTestBase
         Check.Equal("MiniMax didn't respond within 60 s. Check your internet connection and try again.", await FailingTurn(Stub.TimedOut()));
         Check.Equal("The connection to MiniMax was lost. Try again.", await FailingTurn(Stub.Lost(Sse.Start())));
         Check.Equal("MiniMax closed the connection before the reply finished. Try again.", await FailingTurn(Stub.Sse(Sse.Start())));
-        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Glide Settings.",
+        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Wlide Settings.",
             await FailingTurn(Stub.Json(200, """{"base_resp":{"status_code":1004,"status_msg":"login fail"}}""")));
         Check.Equal("DeepSeek-Flash used up its 1024 output tokens without replying. Try again.",
             await FailingTurn(Stub.Sse(Sse.Start() + Sse.Thinking("only") + Sse.End(reason: "max_tokens"))));
@@ -518,7 +518,7 @@ public sealed class HttpModelSessionTests : HttpSessionTestBase
     {
         Config = ModelPreset.MiniMax.MakeConfig();
         var e = Check.Throws<ModelSessionException>(Session.Start);
-        Check.Equal("Add your MiniMax API key in Glide Settings.", e.Message);
+        Check.Equal("Add your MiniMax API key in Wlide Settings.", e.Message);
         Check.Equal(ModelSessionErrorKind.Configuration, e.Kind);
         Check.Throws<ModelSessionException>(() => Session.Send("x", null));
         Config = null;
@@ -534,7 +534,7 @@ public sealed class HttpModelSessionTests : HttpSessionTestBase
         Session.Start();
         Config!.ApiKey = "";
         var r = await Turn("x");
-        Check.True(r is { IsError: true, Text: "Add your MiniMax API key in Glide Settings." });
+        Check.True(r is { IsError: true, Text: "Add your MiniMax API key in Wlide Settings." });
         Check.Equal(0, Server.Chats.Count);
     }
 
@@ -596,9 +596,9 @@ public sealed class HttpModelSessionTests : HttpSessionTestBase
         Check.True(ok.Message.StartsWith("Connected to MiniMax (DeepSeek-Flash). First token in "), ok.Message);
         Check.Equal(64, (int)Server.Chats[0].Json["max_tokens"]!);
         Server.Enqueue(Stub.Json(401, """{"type":"error","error":{"type":"authentication_error","message":"invalid"}}"""));
-        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Glide Settings.",
+        Check.Equal("MiniMax rejected the API key (invalid api key). Check it in Wlide Settings.",
             (await HttpModelSession.TestConnection(Config!, Server)).Message);
-        Check.Equal("Add your MiniMax API key in Glide Settings.",
+        Check.Equal("Add your MiniMax API key in Wlide Settings.",
             (await HttpModelSession.TestConnection(Config! with { ApiKey = "" }, Server)).Message);
         Check.Equal(2, Server.Chats.Count);
         Server.Tags = """{"models":[{"name":"qwen3.6:27b"},{"model":"llama4:8b"}]}""";

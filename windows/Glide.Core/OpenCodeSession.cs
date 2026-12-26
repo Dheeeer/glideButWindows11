@@ -191,7 +191,7 @@ public sealed class OpenCodeSession : IModelSession
         {
             // A prompt sent before the event stream is connected would lose its events.
             await Task.WhenAny(eventsConnected, Task.Delay(5000));
-            var created = await PostAsync(target, "/session", new JsonObject { ["title"] = "Glide" });
+            var created = await PostAsync(target, "/session", new JsonObject { ["title"] = "Wlide" });
             if (gen != generation) return;
             sessionId = created.Str("id") ?? throw OpenCodeException.Failed("OpenCode didn't create a session.");
             DeliverLater([new ModelEvent.Initialized(sessionId, configProvider()?.Model ?? "")]);
@@ -385,7 +385,7 @@ public sealed class OpenCodeSession : IModelSession
         if (turn.Text.Length == 0 && turn.RejectedTools.Count > 0) turn.Text.Append(ToolCallPlaceholder(turn.RejectedTools[0]));
         if (turn.Text.Length == 0)
         {
-            Fail(turn, $"OpenCode returned an empty reply from {turn.Config.Model}. Try again, or pick another model in Glide Settings.");
+            Fail(turn, $"OpenCode returned an empty reply from {turn.Config.Model}. Try again, or pick another model in Wlide Settings.");
             return;
         }
         active = null;
@@ -436,16 +436,16 @@ public sealed class OpenCodeSession : IModelSession
         var trimmed = message.Trim();
         var lowered = trimmed.ToLowerInvariant();
         if (lowered.Contains("free usage") || lowered.Contains("free limit") || lowered.Contains("free tier"))
-            return "OpenCode's free usage limit is reached for now. Try again later, pick another provider in Glide Settings, or subscribe to OpenCode Go.";
+            return "OpenCode's free usage limit is reached for now. Try again later, pick another provider in Wlide Settings, or subscribe to OpenCode Go.";
         if (lowered.Contains("opencode")) return trimmed;
         return "OpenCode: " + (trimmed.Length == 0 ? "the request failed." : trimmed);
     }
 
     /// The reply for a turn in which the model only called a tool. It starts with "#", so the command parser
     /// reports it as invalid (a line starting with a letter would pass as prose and end the task).
-    internal static string ToolCallPlaceholder(string tool) => $"#tool-call {tool}: no tools exist here; write Glide commands as plain lines\n";
+    internal static string ToolCallPlaceholder(string tool) => $"#tool-call {tool}: no tools exist here; write Wlide commands as plain lines\n";
 
-    internal const string ToolRejection = "No tools are available. Reply only with Glide commands, one per line, as plain text.";
+    internal const string ToolRejection = "No tools are available. Reply only with Wlide commands, one per line, as plain text.";
 
     /// Answers a permission request with "reject", falling back to the older endpoint. A 404 means it was
     /// already answered. Any other failure aborts the run; an unanswered request never runs the tool.

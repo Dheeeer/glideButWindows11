@@ -230,7 +230,7 @@ public static class ClaudeCli
                 : parsed?.LoggedIn == false ? "Claude Code isn't signed in. Run claude in a terminal once and sign in there."
                 : auth?.TimedOut == true ? "Couldn't check the sign-in status (claude auth status timed out)."
                 : version is not { TimedOut: false, Status: 0 } ? $"Found Claude Code at {path}, but it didn't run. Try reinstalling it."
-                : "Couldn't check the sign-in status. Run claude auth login in a terminal if Glide can't reach Claude.",
+                : "Couldn't check the sign-in status. Run claude auth login in a terminal if Wlide can't reach Claude.",
         };
     }
 
@@ -281,8 +281,7 @@ public static class ClaudeCli
     {
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-                Environment.SpecialFolderOption.DoNotVerify), "Glide", "workspace");
+            var dir = Path.Combine(AppFolder.Path, "workspace");
             Directory.CreateDirectory(dir);
             return dir;
         }

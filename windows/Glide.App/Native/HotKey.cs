@@ -16,7 +16,7 @@ internal sealed class HotKey : IDisposable
     public HotKey(Shortcut shortcut, Action pressed)
     {
         this.shortcut = shortcut;
-        source = new HwndSource(new HwndSourceParameters("Glide shortcut") { ParentWindow = -3, Width = 0, Height = 0, WindowStyle = 0 }); // HWND_MESSAGE
+        source = new HwndSource(new HwndSourceParameters("Wlide shortcut") { ParentWindow = -3, Width = 0, Height = 0, WindowStyle = 0 }); // HWND_MESSAGE
         source.AddHook((nint h, int msg, nint w, nint l, ref bool handled) =>
         {
             if (msg == 0x312) { handled = true; pressed(); }

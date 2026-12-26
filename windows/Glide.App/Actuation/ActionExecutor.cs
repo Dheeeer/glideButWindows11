@@ -367,7 +367,7 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
     private static void RefuseElevated()
     {
         if (WindowTools.Describe(WindowTools.Target()) is { Elevated: true } a)
-            throw new Failed($"{a.Name} runs as administrator, and Windows blocks Glide's input to it; the user has to do this step, or start Glide as administrator");
+            throw new Failed($"{a.Name} runs as administrator, and Windows blocks Wlide's input to it; the user has to do this step, or start Wlide as administrator");
     }
 
     private static string FrontName() => WindowTools.Describe(WindowTools.Target())?.Name ?? "the app";

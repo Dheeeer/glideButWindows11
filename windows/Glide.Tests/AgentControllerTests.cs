@@ -88,7 +88,7 @@ public sealed class AgentControllerTests : AgentLoopTest
     [Test] public async Task ToolCallPlaceholderGetsAFormatReminder()
     {
         await StartTask();
-        session.Reply("#tool-call read: no tools exist here; write Glide commands as plain lines\n");
+        session.Reply("#tool-call read: no tools exist here; write Wlide commands as plain lines\n");
         await Sent(2);
         Has(1, "could not run '#tool-call read");
         Check.Equal(0, ui.Said.Count);

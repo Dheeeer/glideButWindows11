@@ -81,7 +81,7 @@ internal sealed class Overlay(Func<bool> hideFromCapture) : IOverlay
     {
         var w = new Window
         {
-            Title = "Glide drawing", WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
+            Title = "Wlide drawing", WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
             ResizeMode = ResizeMode.NoResize, Width = width, Height = height, Left = -10000, Top = -10000, Content = content, Focusable = false, IsHitTestVisible = !clickThrough,
         };
         Theme.MakeAuxiliary(w, clickThrough, hideFromCapture());

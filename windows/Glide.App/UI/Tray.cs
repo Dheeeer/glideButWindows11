@@ -8,20 +8,23 @@ internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon icon;
     private readonly ToolStripMenuItem show, stop;
-    private readonly Icon idle, busy;
+    private Icon idle = null!, busy = null!;
+    private readonly ToolStripMenuItem quit;
+    private bool working;
 
     public Tray(string hotKey, Action onShow, Action onStop, Action onNew, Action onSettings, Action onSetup, Action onQuit)
     {
-        using var s = typeof(Tray).Assembly.GetManifestResourceStream("Glide.ico");
-        idle = s is null ? SystemIcons.Application : new Icon(s, SystemInformation.SmallIconSize);
-        busy = Badge(idle);
         var menu = new ContextMenuStrip();
-        show = new("Show Glide", null, (_, _) => onShow()) { ShortcutKeyDisplayString = hotKey };
+        quit = new("", null, (_, _) => onQuit());
+        show = new("", null, (_, _) => onShow()) { ShortcutKeyDisplayString = hotKey };
         stop = new("Stop task", null, (_, _) => onStop()) { Enabled = false, ShortcutKeyDisplayString = "Esc, Esc" };
         menu.Items.AddRange([show, stop, new ToolStripMenuItem("New conversation", null, (_, _) => onNew()), new ToolStripSeparator(),
             new ToolStripMenuItem("Settings…", null, (_, _) => onSettings()), new ToolStripMenuItem("Setup guide…", null, (_, _) => onSetup()), new ToolStripSeparator(),
-            new ToolStripMenuItem("Quit Glide", null, (_, _) => onQuit())]);
-        icon = new NotifyIcon { Icon = idle, Text = "Glide", ContextMenuStrip = menu, Visible = true };
+            quit]);
+        icon = new NotifyIcon { ContextMenuStrip = menu };
+        Rebrand();
+        icon.Visible = true;
+        Brand.Changed += Rebrand;
         icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) onShow(); };
     }
 
@@ -31,15 +34,30 @@ internal sealed class Tray : IDisposable
     {
         set
         {
-            icon.Icon = value ? busy : idle;
-            icon.Text = value ? "Glide is working" : "Glide";
+            working = value;
             stop.Enabled = value;
+            Update();
         }
     }
 
-    private static Icon Badge(Icon b)
+    private void Update()
     {
-        using var bmp = b.ToBitmap();
+        icon.Icon = working ? busy : idle;
+        icon.Text = working ? $"{Brand.Name} is working" : Brand.Name;
+    }
+
+    private void Rebrand()
+    {
+        show.Text = $"Show {Brand.Name}".Replace("&", "&&");
+        quit.Text = $"Quit {Brand.Name}".Replace("&", "&&");
+        using var bmp = Brand.SmallBitmap(SystemInformation.SmallIconSize.Width);
+        idle = Icon.FromHandle(bmp.GetHicon());
+        busy = Badge(bmp);
+        Update();
+    }
+
+    private static Icon Badge(Bitmap bmp)
+    {
         using (var g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -50,5 +68,5 @@ internal sealed class Tray : IDisposable
         return Icon.FromHandle(bmp.GetHicon());
     }
 
-    public void Dispose() { icon.Visible = false; icon.Dispose(); }
+    public void Dispose() { Brand.Changed -= Rebrand; icon.Visible = false; icon.Dispose(); }
 }

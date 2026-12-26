@@ -181,7 +181,7 @@ public sealed class HttpModelHardeningSessionTests : HttpSessionTestBase
     [Test]
     public async Task CrossOriginRedirectNeverReceivesTheKeyOrScreen()
     {
-        Check.Equal("MiniMax redirected the request to another server (evil.example). Glide doesn't follow that, so your API key and screen stay private. Check the base URL in Glide Settings.",
+        Check.Equal("MiniMax redirected the request to another server (evil.example). Wlide doesn't follow that, so your API key and screen stay private. Check the base URL in Wlide Settings.",
             await FailingTurn(Stub.Redirect(307, "https://Evil.example/steal")));
         Check.False(Server.Requests.Any(q => q.Url.Host == "evil.example"));
         Server.Gets["/models"] = Stub.Redirect(302, "https://collector.example/models");

@@ -186,9 +186,9 @@ internal static class HttpModelErrors
                 "refusal" => $"{provider} declined to answer this request.",
                 _ => $"{config.Model} returned an empty reply. Try again.",
             },
-            HttpModelFailure.InvalidResponse => $"{provider} sent a reply Glide couldn't read. Check the base URL in Glide Settings.",
-            HttpModelFailure.Redirected r => $"{provider} redirected the request to another server{(r.Host is null ? "" : $" ({r.Host})")}. Glide doesn't follow that, so your API key and screen stay private. Check the base URL in Glide Settings.",
-            _ => $"Glide couldn't build the request for {provider}. Check the model settings in Glide Settings.",
+            HttpModelFailure.InvalidResponse => $"{provider} sent a reply Wlide couldn't read. Check the base URL in Wlide Settings.",
+            HttpModelFailure.Redirected r => $"{provider} redirected the request to another server{(r.Host is null ? "" : $" ({r.Host})")}. Wlide doesn't follow that, so your API key and screen stay private. Check the base URL in Wlide Settings.",
+            _ => $"Wlide couldn't build the request for {provider}. Check the model settings in Wlide Settings.",
         };
     }
 
@@ -203,7 +203,7 @@ internal static class HttpModelErrors
         }
         if (status is 401 or 403 && config.TrimmedApiKey.Length == 0) return new HttpModelSessionError.MissingApiKey(provider).Message;
         if (config.Backend == ModelBackend.Ollama)
-            return $"Ollama couldn't list its models (HTTP {status}). Check the Ollama URL in Glide Settings.";
+            return $"Ollama couldn't list its models (HTTP {status}). Check the Ollama URL in Wlide Settings.";
         return Message(Failure(status, body), config);
     }
 
@@ -220,11 +220,11 @@ internal static class HttpModelErrors
             var lowered = (message ?? "").ToLowerInvariant();
             bool Has(string s) => lowered.Contains(s, StringComparison.Ordinal);
             if (Has("page not found"))
-                return $"The server at {config.HostDescription} doesn't look like Ollama (no /api/chat). Check the Ollama URL in Glide Settings.";
+                return $"The server at {config.HostDescription} doesn't look like Ollama (no /api/chat). Check the Ollama URL in Wlide Settings.";
             if (status == 404 || (Has("not found") && Has("model"))) return $"Ollama doesn't have {model}. Run: ollama pull {model}";
             if (status is 401 or 403) return $"Ollama needs you to sign in to use {model}. Run: ollama signin";
             if (Has("does not support") && Has("image"))
-                return $"{model} can't read screenshots. Pick a vision model, or set screenshots to Never in Glide Settings.";
+                return $"{model} can't read screenshots. Pick a vision model, or set screenshots to Never in Wlide Settings.";
             return $"Ollama couldn't run {model}." + details;
         }
 
@@ -232,10 +232,10 @@ internal static class HttpModelErrors
         if (effective is 400 or null && MessageSaysKeyIsInvalid(message)) effective = 401;
         return effective switch
         {
-            401 => $"{provider} rejected the API key (invalid api key). Check it in Glide Settings.",
-            403 => $"{provider} rejected the API key (invalid api key), or it isn't allowed to use {model}. Check it in Glide Settings.",
+            401 => $"{provider} rejected the API key (invalid api key). Check it in Wlide Settings.",
+            403 => $"{provider} rejected the API key (invalid api key), or it isn't allowed to use {model}. Check it in Wlide Settings.",
             402 => $"{provider} says the account can't pay for {model} (402). Top up or check your plan, then try again." + details,
-            404 => $"{provider} couldn't find the model \"{model}\" (404). Check the model name and base URL in Glide Settings." + details,
+            404 => $"{provider} couldn't find the model \"{model}\" (404). Check the model name and base URL in Wlide Settings." + details,
             413 => $"The request was too large for {provider} (413). Start a new conversation, or use fewer screenshots." + details,
             429 => $"{provider} is rate limiting requests (429). Wait a moment, then try again." + details,
             529 => $"{provider} is overloaded right now. Try again in a moment.",
@@ -325,23 +325,23 @@ internal static class HttpModelErrors
             case TransportError.CannotConnect or TransportError.CannotFindHost when ollama && config.IsLoopbackHost:
                 return "Ollama isn't running. Open the Ollama app or run: ollama serve";
             case TransportError.CannotConnect when config.Backend == ModelBackend.OpenAI && config.IsLoopbackHost:
-                return $"Couldn't connect to {provider} at {host}. Start its local server (in LM Studio: Developer tab, Start Server) and check the base URL in Glide Settings.";
+                return $"Couldn't connect to {provider} at {host}. Start its local server (in LM Studio: Developer tab, Start Server) and check the base URL in Wlide Settings.";
             case TransportError.CannotConnect:
-                return ollama ? $"Couldn't connect to Ollama at {host}. Check that it's running and the URL in Glide Settings."
-                    : $"Couldn't connect to {host}. Check your internet connection and the base URL in Glide Settings.";
+                return ollama ? $"Couldn't connect to Ollama at {host}. Check that it's running and the URL in Wlide Settings."
+                    : $"Couldn't connect to {host}. Check your internet connection and the base URL in Wlide Settings.";
             case TransportError.TimedOut:
                 return ollama ? $"Ollama didn't respond within {seconds} s. The model may still be loading; try again in a moment."
                     : $"{provider} didn't respond within {seconds} s. Check your internet connection and try again.";
             case TransportError.Offline:
                 return "You're offline. Check your internet connection and try again.";
             case TransportError.CannotFindHost or TransportError.DnsLookupFailed:
-                return $"Couldn't find {host}. Check your internet connection and the base URL in Glide Settings.";
+                return $"Couldn't find {host}. Check your internet connection and the base URL in Wlide Settings.";
             case TransportError.ConnectionLost:
                 return $"The connection to {provider} was lost. Try again.";
             case TransportError.SecureConnectionFailed:
-                return $"Couldn't make a secure connection to {host}. Check the base URL in Glide Settings.";
+                return $"Couldn't make a secure connection to {host}. Check the base URL in Wlide Settings.";
             case TransportError.BadUrl:
-                return $"The {provider} base URL isn't valid. Check it in Glide Settings.";
+                return $"The {provider} base URL isn't valid. Check it in Wlide Settings.";
             case TransportError.Cancelled:
                 return $"The request to {provider} was cancelled.";
             default:

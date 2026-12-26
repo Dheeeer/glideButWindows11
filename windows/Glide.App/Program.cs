@@ -7,7 +7,7 @@ namespace Glide.App;
 
 internal static class Program
 {
-    public static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Glide");
+    public static readonly string DataFolder = AppFolder.Path;
 
     [STAThread]
     private static int Main(string[] args)
@@ -16,8 +16,8 @@ internal static class Program
         if (args.Any(a => a.StartsWith("--") && a != "--hidden")) return DebugCommands.Run(args);
 
         // One Glide at a time: a second start just shows the bar of the first.
-        using var mutex = new Mutex(true, @"Local\Glide.SingleInstance", out bool first);
-        using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Glide.Show");
+        using var mutex = new Mutex(true, @"Local\Wlide.SingleInstance", out bool first);
+        using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Wlide.Show");
         if (!first) { showSignal.Set(); return 0; }
 
         StartLog();
@@ -43,14 +43,14 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(DataFolder);
-            string path = Path.Combine(DataFolder, "glide.log");
+            string path = Path.Combine(DataFolder, "wlide.log");
             if (File.Exists(path) && new FileInfo(path).Length > 1_000_000) File.Move(path, path + ".old", true);
             var gate = new Lock();
             Log.Sink = (category, message) =>
             {
                 lock (gate) try { File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{category}] {message}{Environment.NewLine}"); } catch (IOException) { }
             };
-            Log.Info("app", $"Glide {Version} on {Environment.OSVersion.VersionString}");
+            Log.Info("app", $"Wlide {Version} on {Environment.OSVersion.VersionString}");
         }
         catch (Exception) { }
     }

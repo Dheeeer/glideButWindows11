@@ -1,5 +1,5 @@
 # End-to-end test on a real Windows desktop: Glide opens apps, reads their controls, types, and is stopped by its safety
-# checks, with a scripted model. Usage: run.ps1 <Glide.exe> <output folder>
+# checks, with a scripted model. Usage: run.ps1 <Wlide.exe> <output folder>
 param([string]$Glide, [string]$Out)
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -85,8 +85,8 @@ if (Test-Path $edge) {
 $p = Start-Process $Glide -PassThru; Start-Sleep 6; Shot "app"
 Expect "Glide keeps running" (-not $p.HasExited)
 Stop-Process $p -Force -ErrorAction SilentlyContinue
-Copy-Item "$env:LOCALAPPDATA\Glide\glide.log" $Out -ErrorAction SilentlyContinue
-if (Test-Path "$Out\glide.log") { Get-Content "$Out\glide.log" }
+Copy-Item "$env:LOCALAPPDATA\Wlide\wlide.log" $Out -ErrorAction SilentlyContinue
+if (Test-Path "$Out\wlide.log") { Get-Content "$Out\wlide.log" }
 
 & "$PSScriptRoot\bar.ps1" $Glide $Out
 $failed += $LASTEXITCODE

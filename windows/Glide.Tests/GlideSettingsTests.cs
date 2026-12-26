@@ -80,9 +80,9 @@ public sealed class GlideSettingsTests : IDisposable
     [Test] public void ProviderProblemsAndConfig()
     {
         var s = new GlideSettings(Path_);
-        Check.Equal("Enter the base URL for Other OpenAI-compatible API in Glide Settings.", s.ProviderSetupProblem(ModelPreset.CustomOpenAI, "m", false));
-        Check.Equal("Add your OpenAI API key in Glide Settings.", s.ProviderSetupProblem(ModelPreset.OpenAI, "m", false));
-        Check.Equal("Choose a model for Ollama in Glide Settings.", s.ProviderSetupProblem(ModelPreset.Ollama, " ", false));
+        Check.Equal("Enter the base URL for Other OpenAI-compatible API in Wlide Settings.", s.ProviderSetupProblem(ModelPreset.CustomOpenAI, "m", false));
+        Check.Equal("Add your OpenAI API key in Wlide Settings.", s.ProviderSetupProblem(ModelPreset.OpenAI, "m", false));
+        Check.Equal("Choose a model for Ollama in Wlide Settings.", s.ProviderSetupProblem(ModelPreset.Ollama, " ", false));
         Check.Null(s.ProviderSetupProblem(ModelPreset.OpenCode, "m", false));
         Check.Null(s.ApiSetupProblem(_ => false));
         Check.Null(s.ApiModelConfig("haiku", ""));

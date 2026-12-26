@@ -44,6 +44,7 @@ internal sealed class CommandBar : Window, IAgentUI
     private readonly Border card;
     private readonly TextBox field;
     private readonly TextBlock placeholder, headline, elapsed, confirmLabel, errorLabel, footnote, glyph;
+    private readonly System.Windows.Controls.Image picture;
     private readonly Button iconButton, mic, stop, model;
     private readonly StackPanel conversation, confirmPanel, errorPanel, footer;
     private readonly ScrollViewer conversationScroll;
@@ -54,7 +55,7 @@ internal sealed class CommandBar : Window, IAgentUI
     public CommandBar(BarAnchor anchor, bool hideFromCapture)
     {
         this.anchor = anchor;
-        Title = "Glide";
+        Title = Brand.Name;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -70,16 +71,21 @@ internal sealed class CommandBar : Window, IAgentUI
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         glyph = Symbol("\uE8B0", 16); // a pointer
-        iconButton = BarButton(glyph, "Minimize Glide", () => { if (IsBusyOrIdleMinimizable) Minimize(); });
+        picture = new System.Windows.Controls.Image { Width = 20, Height = 20 };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        var face = new Grid();
+        face.Children.Add(glyph);
+        face.Children.Add(picture);
+        iconButton = BarButton(face, "Minimize Wlide", () => { if (IsBusyOrIdleMinimizable) Minimize(); });
         field = new TextBox { BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(0), VerticalContentAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxHeight = 96, AcceptsReturn = false, FocusVisualStyle = null };
-        AutomationProperties.SetName(field, "Ask Glide");
-        placeholder = new TextBlock { Text = "Ask Glide", IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetName(field, "Ask Wlide");
+        placeholder = new TextBlock { Text = "Ask Wlide", IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center };
         headline = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         AutomationProperties.SetLiveSetting(headline, AutomationLiveSetting.Polite);
         elapsed = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 4, 0), FontSize = 12 };
         wave = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 6, 0) };
         for (int i = 0; i < bars.Length; i++) wave.Children.Add(bars[i] = new Rectangle { Width = 3, Height = 4, RadiusX = 1.5, RadiusY = 1.5, Margin = new(1.5, 0, 1.5, 0) });
-        mic = BarButton(Symbol("\uE720", 16), "Talk to Glide (Ctrl+D)", () => OnToggleVoice?.Invoke());
+        mic = BarButton(Symbol("\uE720", 16), "Talk to Wlide (Ctrl+D)", () => OnToggleVoice?.Invoke());
         stop = BarButton(new TextBlock { Text = "Stop", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, Margin = new(10, 0, 10, 0) }, "Stop the task (Esc, Esc)", RequestStop);
         stop.Width = double.NaN;
         stop.Tag = "danger";
@@ -138,6 +144,18 @@ internal sealed class CommandBar : Window, IAgentUI
         tick.Tick += (_, _) => Tick();
         SourceInitialized += (_, _) => Theme.MakeAuxiliary(this, false, hideFromCapture);
         SystemEventsHook();
+        Brand.Changed += Rebrand;
+        Closed += (_, _) => Brand.Changed -= Rebrand;
+        Rebrand();
+        Refresh();
+    }
+
+    private void Rebrand()
+    {
+        Title = Brand.Name;
+        AutomationProperties.SetName(field, "Ask " + Brand.Name);
+        foreach (var (b, text) in new[] { (iconButton, "Minimize " + Brand.Name), (mic, $"Talk to {Brand.Name} (Ctrl+D)") }) { b.ToolTip = text; AutomationProperties.SetName(b, text); }
+        picture.Source = Brand.Image;
         Refresh();
     }
 
@@ -441,11 +459,14 @@ internal sealed class CommandBar : Window, IAgentUI
         foreach (var b in new[] { iconButton, mic, stop, model }) Paint(b);
         ((TextBlock)mic.Content).Foreground = listening ? Theme.Accent : Theme.Text;
 
-        glyph.Text = hover && !HasPendingConfirmation ? "\uE8BB" : "\uE8B0";
+        bool close = hover && !HasPendingConfirmation;
+        picture.Visibility = Vis(Brand.HasOwnIcon && !close);
+        glyph.Visibility = Vis(!Brand.HasOwnIcon || close);
+        glyph.Text = close ? "\uE8BB" : "\uE8B0";
         glyph.Foreground = hover && !HasPendingConfirmation ? Theme.Muted : Theme.Accent;
 
         // While a task runs the headline shows the step; focusing the bar swaps it for the field, to steer.
-        string? head = HasPendingConfirmation ? "Glide needs your OK" : showsVoice ? transcript ?? "Listening…" : Busy ? escapeArmed ? "Esc again to stop" : BusyHeadline()
+        string? head = HasPendingConfirmation ? $"{Brand.Name} needs your OK" : showsVoice ? transcript ?? "Listening…" : Busy ? escapeArmed ? "Esc again to stop" : BusyHeadline()
             : outcome == Outcome.Done ? "Done" : outcome == Outcome.Stopped ? "Stopped" : error is not null ? "Something went wrong" : null;
         bool showField = typing || (focused && !showsVoice) || head is null;
         if (escapeArmed && !typing) showField = false;
@@ -454,7 +475,7 @@ internal sealed class CommandBar : Window, IAgentUI
         headline.Visibility = Vis(!showField);
         field.Opacity = showField ? 1 : 0;
         field.IsHitTestVisible = showField;
-        placeholder.Text = HasPendingConfirmation ? "Enter to continue, or type something else" : Busy ? "Add to the task…" : "Ask Glide";
+        placeholder.Text = HasPendingConfirmation ? "Enter to continue, or type something else" : Busy ? "Add to the task…" : "Ask " + Brand.Name;
         placeholder.Visibility = Vis(showField && !typing);
 
         elapsed.Visibility = Vis(Busy && !HasPendingConfirmation);
@@ -465,7 +486,7 @@ internal sealed class CommandBar : Window, IAgentUI
         confirmPanel.Visibility = Vis(HasPendingConfirmation);
         confirmLabel.Text = confirmText ?? "";
         errorPanel.Visibility = Vis(error is not null && !Busy);
-        errorLabel.Text = error ?? "";
+        errorLabel.Text = Brand.T(error ?? "");
 
         conversation.Children.Clear();
         // The first message is the request itself; it stays visible so a glance tells what is going on.
@@ -479,7 +500,7 @@ internal sealed class CommandBar : Window, IAgentUI
         conversationScroll.ScrollToEnd();
 
         footer.Visibility = Vis(focused || (hint is not null && open));
-        footnote.Text = hint ?? (Busy ? "Esc twice stops the task" : "Enter to send, Ctrl+D to talk");
+        footnote.Text = (hint is null ? null : Brand.T(hint)) ?? (Busy ? "Esc twice stops the task" : "Enter to send, Ctrl+D to talk");
         footnote.Foreground = hint is null ? Theme.Muted : Theme.DangerText;
         ((TextBlock)model.Content).Text = modelName + "  ▾";
 

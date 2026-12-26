@@ -36,6 +36,8 @@ internal sealed class GlideApp : IDisposable
     {
         settings = GlideSettings.Load();
         secrets = new SecretStore();
+        settings.RepairStartup();
+        Brand.Load(settings.AppName);
         LoadAppNotes();
         WindowTools.StartTracking();
 

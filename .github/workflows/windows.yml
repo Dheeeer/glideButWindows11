@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # whisper.cpp v1.9.6, pinned by commit: it is built from source here and shipped next to Glide.exe.
+  # whisper.cpp v1.9.6, pinned by commit: it is built from source here and shipped next to Wlide.exe.
   WHISPER_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
   # RNNoise, for voice isolation: its source by commit, its model by SHA-256 (the source's model_version).
   RNNOISE_COMMIT: 70f1d256acd4b34a572f999a05c87bf00b67730d
@@ -34,7 +34,7 @@ jobs:
         run: dotnet run --project windows/Glide.Tests
 
       - name: Publish
-        run: dotnet publish windows/Glide.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out/Glide
+        run: dotnet publish windows/Glide.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out/Wlide
 
       - name: Cache the voice program
         id: whisper
@@ -77,17 +77,17 @@ jobs:
       - name: Add the voice program
         shell: pwsh
         run: |
-          New-Item -ItemType Directory out/Glide/whisper | Out-Null
-          Copy-Item whisper-out/* out/Glide/whisper/
-          Copy-Item rnnoise-out/* out/Glide/whisper/
-          Copy-Item LICENSE out/Glide/
+          New-Item -ItemType Directory out/Wlide/whisper | Out-Null
+          Copy-Item whisper-out/* out/Wlide/whisper/
+          Copy-Item rnnoise-out/* out/Wlide/whisper/
+          Copy-Item LICENSE out/Wlide/
 
       - name: End-to-end test
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force e2e-out | Out-Null
           Invoke-WebRequest "https://raw.githubusercontent.com/ggml-org/whisper.cpp/$env:WHISPER_COMMIT/samples/jfk.wav" -OutFile e2e-out/jfk.wav
-          windows/e2e/run.ps1 "$pwd\out\Glide\Glide.exe" "$pwd\e2e-out"
+          windows/e2e/run.ps1 "$pwd\out\Wlide\Wlide.exe" "$pwd\e2e-out"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -97,5 +97,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Glide-windows-x64
-          path: out/Glide
+          name: Wlide-windows-x64
+          path: out/Wlide

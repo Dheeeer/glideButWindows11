@@ -355,7 +355,7 @@ public sealed class ModelPreset
         Models = ["deepseek/deepseek-v4.1-flash", "moonshotai/kimi-k3", "openai/gpt-5.4-mini", "anthropic/claude-haiku-5.5"],
         NeedsApiKey = true, KeyHelpUrl = new("https://openrouter.ai/settings/keys"), ApiKeyHeader = ApiKeyHeader.Bearer,
         TextOnlyModels = ["deepseek/deepseek-v4.1-flash"], ModelsUrl = new("https://openrouter.ai/api/v1/models"),
-        ExtraHeaders = new Dictionary<string, string> { ["HTTP-Referer"] = "https://github.com/kendrekaran/glide", ["X-Title"] = "Glide" },
+        ExtraHeaders = new Dictionary<string, string> { ["HTTP-Referer"] = "https://github.com/kendrekaran/glide", ["X-Title"] = "Wlide" },
         SetupNote = "One OpenRouter key reaches hundreds of models; type any model id from openrouter.ai/models.",
     };
 
@@ -412,7 +412,7 @@ public sealed class ModelPreset
     {
         Id = "custom", Title = "Other Anthropic-compatible API", Backend = ModelBackend.AnthropicApi,
         BaseUrl = new("https://api.example.com/anthropic"), NeedsApiKey = true, ApiKeyHeader = ApiKeyHeader.Both,
-        AllowsCustomBaseUrl = true, SetupNote = "Enter the base URL (Glide adds /v1/messages), the model name and the key.",
+        AllowsCustomBaseUrl = true, SetupNote = "Enter the base URL (Wlide adds /v1/messages), the model name and the key.",
     };
 
     /// Any other OpenAI Chat Completions-compatible endpoint.
@@ -420,7 +420,7 @@ public sealed class ModelPreset
     {
         Id = "custom-openai", Title = "Other OpenAI-compatible API", Backend = ModelBackend.OpenAI,
         BaseUrl = new("https://api.example.com/v1"), AllowsCustomBaseUrl = true,
-        SetupNote = "Enter the base URL (Glide adds /chat/completions), the model name and, if the server needs one, the key.",
+        SetupNote = "Enter the base URL (Wlide adds /chat/completions), the model name and, if the server needs one, the key.",
     };
 
     /// OpenCode's free models through the OpenCode app, which Glide runs in the background.
@@ -430,7 +430,7 @@ public sealed class ModelPreset
         DefaultModel = "deepseek-v4.1-flash-free",
         Models = ["deepseek-v4.1-flash-free", "mimo-v2.6-flash-free", "nemotron-3.5-super-vl-free", "hy4-flash-free"],
         KeyHelpUrl = new("https://opencode.ai/download"), TextOnlyModels = ["deepseek-v4.1-flash-free", "hy4-flash-free"],
-        SetupNote = "Install OpenCode from opencode.ai; its free models need no account or key. Glide runs it in the background. Any model OpenCode can use works too, like github-copilot/<model>.",
+        SetupNote = "Install OpenCode from opencode.ai; its free models need no account or key. Wlide runs it in the background. Any model OpenCode can use works too, like github-copilot/<model>.",
     };
 
     public static readonly IReadOnlyList<ModelPreset> All =
@@ -577,12 +577,12 @@ public abstract record HttpModelSessionError
 
     public string Message => this switch
     {
-        MissingApiKey e => $"Add your {e.Provider} API key in Glide Settings.",
-        MissingModel e => $"Choose a {e.Provider} model in Glide Settings.",
-        InvalidBaseUrl e => $"The {e.Provider} base URL isn't valid. Check it in Glide Settings.",
-        InsecureBaseUrl e => $"The {e.Provider} base URL uses http://, which would send your API key unencrypted. Use https:// (or remove the key for a server that doesn't need one) in Glide Settings.",
-        UnsupportedBackend => "This provider can't be used over HTTP. Choose an API provider (MiniMax, DeepSeek, Kimi, OpenRouter, OpenAI, Gemini, Groq, Anthropic, Ollama, LM Studio or another compatible API) in Glide Settings.",
-        _ => "Choose a model provider and add its API key in Glide Settings.",
+        MissingApiKey e => $"Add your {e.Provider} API key in Wlide Settings.",
+        MissingModel e => $"Choose a {e.Provider} model in Wlide Settings.",
+        InvalidBaseUrl e => $"The {e.Provider} base URL isn't valid. Check it in Wlide Settings.",
+        InsecureBaseUrl e => $"The {e.Provider} base URL uses http://, which would send your API key unencrypted. Use https:// (or remove the key for a server that doesn't need one) in Wlide Settings.",
+        UnsupportedBackend => "This provider can't be used over HTTP. Choose an API provider (MiniMax, DeepSeek, Kimi, OpenRouter, OpenAI, Gemini, Groq, Anthropic, Ollama, LM Studio or another compatible API) in Wlide Settings.",
+        _ => "Choose a model provider and add its API key in Wlide Settings.",
     };
 
     public ModelSessionException ToException() => new(ModelSessionErrorKind.Configuration, Message);

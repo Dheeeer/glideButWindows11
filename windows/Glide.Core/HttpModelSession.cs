@@ -211,7 +211,7 @@ public sealed class HttpModelSession : IModelSession
         catch (Exception e) { throw new ModelListingException(HttpModelErrors.Message(e, config)); }
         if (status is < 200 or >= 300) throw new ModelListingException(HttpModelErrors.ListingMessage(status, body, request.Url, config));
         if (HttpModelWire.ModelNames(body) is not { } names)
-            throw new ModelListingException($"{config.ProviderName} sent a model list Glide couldn't read. Type the model name instead.");
+            throw new ModelListingException($"{config.ProviderName} sent a model list Wlide couldn't read. Type the model name instead.");
         var order = CultureInfo.InvariantCulture.CompareInfo.GetStringComparer(CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
         return names.Distinct(StringComparer.Ordinal).OrderBy(n => n, order).ToList();
     }
