@@ -1,0 +1,74 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, windows-port]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # whisper.cpp v1.9.6, pinned by commit: it is built from source here and shipped next to Glide.exe.
+  WHISPER_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Unit tests
+        run: dotnet run --project windows/Glide.Tests
+
+      - name: Publish
+        run: dotnet publish windows/Glide.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out/Glide
+
+      - name: Cache the voice program
+        id: whisper
+        uses: actions/cache@v4
+        with:
+          path: whisper-out
+          key: whisper-${{ env.WHISPER_COMMIT }}-1
+      - name: Build the voice program
+        if: steps.whisper.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          git init -q wcpp; cd wcpp
+          git fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp $env:WHISPER_COMMIT
+          git checkout -q FETCH_HEAD
+          # AVX2 is safe to assume: every PC that can run Windows 11 has it.
+          cmake -B build -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build --config Release --target whisper-server -j 4
+          New-Item -ItemType Directory ../whisper-out | Out-Null
+          Copy-Item build/bin/Release/whisper-server.exe, LICENSE ../whisper-out/
+      - name: Add the voice program
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out/Glide/whisper | Out-Null
+          Copy-Item whisper-out/* out/Glide/whisper/
+          Copy-Item LICENSE out/Glide/
+
+      - name: End-to-end test
+        shell: pwsh
+        run: windows/e2e/run.ps1 "$pwd\out\Glide\Glide.exe" "$pwd\e2e-out"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: e2e-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Glide-windows-x64
+          path: out/Glide

@@ -98,11 +98,13 @@ public static class RiskGate
     /// ("Send (Ctrl+Enter)" and "Send ⌘↩" need only "send").
     public static HashSet<string> WaiverWords(string label)
     {
-        string core = Regex.Replace(Visible(label), @"\([^)]*\)|\[[^\]]*\]", " ");
-        core = Regex.Replace(core, @"(?i)([⌘⌥⇧⌃]|\b(ctrl|control|alt|shift|win)\s*\+).*$", " ", RegexOptions.Singleline);
+        string core = WithoutShortcut(Regex.Replace(Visible(label), @"\([^)]*\)|\[[^\]]*\]", " "));
         var needed = Words(core).Except(WaiverStopwords).ToHashSet();
         return needed.Count > 0 ? needed : Words(label).Except(WaiverStopwords).ToHashSet();
     }
+
+    private static string WithoutShortcut(string label)
+        => Regex.Replace(label, @"(?i)([⌘⌥⇧⌃]|\b(ctrl|control|alt|shift|win)\s*\+).*$", " ", RegexOptions.Singleline);
 
     /// Whether a model-written `confirm` names the same step as the gate's question. A wrong "no" costs one extra
     /// prompt; a wrong "yes" skips a safety question, so this matches the target's own words, not synonyms.
@@ -148,7 +150,7 @@ public static class RiskGate
         if (!CommittingRoles.Contains(e.Role) || e.IsTextInput) return null;
         // Short labels only: a long link text that merely mentions "delete" is not a Delete button. Shortcut hints
         // that Windows menus append ("Delete Del", "Send Ctrl+Enter") don't count toward the length.
-        var words = Words(e.Label);
+        var words = Words(WithoutShortcut(Visible(e.Label)));
         return words.Count is > 0 and <= 5 && StartsWithAny(words, RiskyPhrases) ? Clean(e.Label) : null;
     }
 

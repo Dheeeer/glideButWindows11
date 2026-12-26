@@ -1,0 +1,274 @@
+using System.IO;
+using System.Windows.Threading;
+using Glide.App.Actuation;
+using Glide.App.Native;
+using Glide.App.Perception;
+using Glide.App.Settings;
+using Glide.App.UI;
+using Glide.App.Voice;
+using Glide.Core;
+
+namespace Glide.App;
+
+/// Creates the parts and wires them together.
+internal sealed class GlideApp : IDisposable
+{
+    private GlideSettings settings = null!;
+    private SecretStore secrets = null!;
+    private ModelSessionRouter session = null!;
+    private AgentController agent = null!;
+    private CommandBar bar = null!;
+    private Overlay overlay = null!;
+    private Tray tray = null!;
+    private HotKey? hotKey;
+    private HotKeyPreset registeredHotKey;
+    private UserActivityMonitor activity = null!;
+    private IVoice voice = null!;
+    private ReplySpeaker speaker = null!;
+    private SettingsWindow? settingsWindow;
+    private readonly DispatcherTimer settingsDelay = new() { Interval = TimeSpan.FromMilliseconds(600) }, drawingsFade = new() { Interval = TimeSpan.FromSeconds(8) };
+    private string lastInstruction = "", shownModel = "";
+    private int hintCheck;
+
+    public void Start(bool hidden)
+    {
+        settings = GlideSettings.Load();
+        secrets = new SecretStore();
+        LoadAppNotes();
+        WindowTools.StartTracking();
+
+        var perception = new PerceptionEngine(() => settings.ScreenshotWidth);
+        overlay = new Overlay(() => settings.HideFromScreenCapture);
+        var executor = new ActionExecutor(perception, overlay, () => settings.MouseSpeed.GlideSeconds());
+        bar = new CommandBar(settings.BarAnchor, settings.HideFromScreenCapture);
+        executor.PassThrough = bar.LetThrough;
+        session = new ModelSessionRouter(settings, secrets);
+        speaker = new ReplySpeaker(() => settings.SpeakReplies);
+        agent = new AgentController(session, perception, executor, new SpokenUI(bar, speaker), () => settings.AgentSettings)
+        {
+            FrontmostAppId = () => WindowTools.Describe(WindowTools.Target())?.AppId,
+            LocateCli = async s => await ClaudeCli.ResolveAsync(s.ClaudePath) is not null,
+            OnPhaseChange = PhaseChanged,
+        };
+        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel));
+        activity = new UserActivityMonitor { PauseOnInput = settings.PauseOnUserInput, OnUserTakeover = agent.UserTookOver, OnUserIdle = agent.UserResumed, OnDoubleEscape = StopTask };
+        tray = new Tray(settings.HotKey.DisplayName(), ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), () => System.Windows.Application.Current.Shutdown());
+
+        bar.OnSubmit = t => Submit(t, InputSource.Typed);
+        bar.OnStop = StopTask;
+        bar.OnToggleVoice = ToggleVoice;
+        bar.OnOpenSettings = ShowSettings;
+        bar.OnRetry = () => { if (lastInstruction.Length > 0) Submit(lastInstruction, InputSource.Typed); };
+        bar.OnPickModel = id => settings.Model = id;
+        bar.ModelMenu = ModelMenu;
+        bar.OnAnchorChanged = a => settings.BarAnchor = a;
+
+        voice.OnPartial = bar.SetTranscript;
+        voice.OnLevel = bar.SetLevel;
+        voice.OnUtterance = t => { bar.SetTranscript(null); Submit(t, InputSource.Voice); };
+        voice.OnError = m => { bar.SetListening(false); bar.AgentError(m); };
+
+        settingsDelay.Tick += (_, _) => { settingsDelay.Stop(); ApplySettings(); };
+        void Later() { settingsDelay.Stop(); settingsDelay.Start(); }
+        settings.Changed += Later;
+        secrets.Changed += Later;
+        session.IsBusy = () => agent.Phase.IsBusy;
+        drawingsFade.Tick += (_, _) => { drawingsFade.Stop(); overlay.ClearAnnotations(); };
+
+        RegisterHotKey();
+        ShowModel();
+        _ = executor.Launcher.Prewarm();
+        if (!hidden) bar.ShowBar();
+        _ = RefreshHint();
+        agent.Prewarm();
+        if (!settings.HasCompletedSetup) ShowSetup();
+    }
+
+    public void ShowBar()
+    {
+        bar.FocusInput();
+        agent.Prewarm();
+        session.WarmUp();
+        _ = RefreshHint();
+    }
+
+    private void ToggleBar()
+    {
+        if (bar.IsVisible && bar.IsActive && !bar.HasPendingConfirmation) bar.Minimize(); else ShowBar();
+    }
+
+    private void Submit(string text, InputSource source)
+    {
+        if (agent.Phase.IsBusy) bar.NoteSteer(text); else lastInstruction = text;
+        speaker.Stop();
+        // The keyboard goes back to your app right away, so the first look sees it in front.
+        Run(async () =>
+        {
+            if (await WindowTools.HandBackFocus()) await Task.Delay(30);
+            agent.Submit(text, source);
+        });
+    }
+
+    private void StopTask()
+    {
+        if (!agent.Phase.IsBusy) return;
+        bar.NoteStopRequested();
+        agent.Stop();
+    }
+
+    private void NewConversation()
+    {
+        agent.NewConversation();
+        overlay.ClearAnnotations();
+        overlay.Working = false;
+    }
+
+    private void PhaseChanged(AgentPhase phase)
+    {
+        activity.AgentActive = phase.IsBusy;
+        tray.Busy = phase.IsBusy;
+        overlay.Working = phase.IsBusy && phase.Kind != AgentPhaseKind.Paused;
+        drawingsFade.Stop();
+        if (phase.Kind == AgentPhaseKind.Idle && !settings.KeepDrawings) drawingsFade.Start();
+        if (phase.Kind == AgentPhaseKind.Error) _ = RefreshHint();
+    }
+
+    private void ToggleVoice()
+    {
+        if (voice.IsListening)
+        {
+            voice.StopAndCommit();
+            bar.SetListening(false);
+            return;
+        }
+        speaker.Stop();
+        bar.SetListening(true);
+        agent.Prewarm();
+        session.WarmUp();
+        Run(async () =>
+        {
+            try { await voice.Start(); }
+            catch (Exception e) { bar.SetListening(false); bar.AgentError(e.Message); }
+        });
+    }
+
+    // ---- Settings
+
+    private void ShowSettings()
+    {
+        if (settingsWindow is null)
+        {
+            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status);
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+            settingsWindow.Show();
+        }
+        settingsWindow.Activate();
+    }
+
+    private void ShowSetup()
+    {
+        var w = SettingsWindow.ShowSetup(settings, secrets);
+        w.Closed += (_, _) =>
+        {
+            settings.HasCompletedSetup = true;
+            ShowBar();
+        };
+    }
+
+    private void ApplySettings()
+    {
+        activity.PauseOnInput = settings.PauseOnUserInput;
+        if (settings.HotKey != registeredHotKey) RegisterHotKey();
+        Theme.MakeAuxiliary(bar, false, settings.HideFromScreenCapture);
+        ShowModel();
+        agent.SettingsChanged();
+        _ = RefreshHint();
+    }
+
+    private void RegisterHotKey()
+    {
+        hotKey?.Dispose();
+        registeredHotKey = settings.HotKey;
+        hotKey = new HotKey(settings.HotKey.Modifiers(), settings.HotKey.Vk(), ToggleBar);
+        tray.HotKey = settings.HotKey.DisplayName();
+        if (!hotKey.Registered) bar.AgentError($"The shortcut {settings.HotKey.DisplayName()} is used by another app. Pick another one in Settings.");
+    }
+
+    private void ShowModel()
+    {
+        if (shownModel == settings.Model) return;
+        shownModel = settings.Model;
+        bar.SetModelName(ModelChoice.Named(settings.Model).Name);
+    }
+
+    private IReadOnlyList<(string, IReadOnlyList<ModelChoice>)> ModelMenu()
+    {
+        var sections = new List<(string, IReadOnlyList<ModelChoice>)> { ("Claude Code", ModelChoice.Claude) };
+        foreach (var p in ModelPreset.All.Where(p => p.Backend != ModelBackend.ClaudeCode))
+            if (settings.HasUsed(p) || secrets.HasKey(p.Id))
+                sections.Add((p.Title, ModelChoice.Choices(p, 5, [settings.Model, ModelChoice.ApiId(p, settings.LastModel(p))])));
+        return sections;
+    }
+
+    /// What still has to be set up before a task can run, shown in the bar.
+    private async Task RefreshHint()
+    {
+        int check = ++hintCheck;
+        string? hint = null;
+        try
+        {
+            if (ModelChoice.ApiPreset(settings.Model) is { } preset)
+            {
+                hint = settings.ProviderSetupProblem(preset, ModelChoice.ApiModel(settings.Model), secrets.HasKey(preset.Id));
+                if (hint is null && preset.Backend == ModelBackend.OpenCode && await OpenCodeCli.ResolveAsync() is null)
+                    hint = "OpenCode isn't installed. Get it from opencode.ai, or pick another provider in Settings.";
+            }
+            else
+            {
+                var s = await ClaudeCli.StatusAsync(settings.ClaudePath);
+                hint = !s.IsInstalled ? "Claude Code isn't installed. Install it from claude.com/claude-code, or pick another AI in Settings."
+                    : !s.LoggedIn ? "Claude Code isn't signed in. Open a terminal, run claude once, and sign in there." : null;
+            }
+        }
+        catch (Exception e) { Log.Info("app", "Status check failed: " + e.Message); }
+        if (check == hintCheck) bar.SetHint(hint);
+    }
+
+    /// Your own tips per app, in %LOCALAPPDATA%\Glide\AppNotes.json: {"chrome": "I keep work tabs pinned on the left"}.
+    internal static void LoadAppNotes()
+    {
+        try
+        {
+            string path = Path.Combine(Program.DataFolder, "AppNotes.json");
+            if (File.Exists(path)) AppNotes.Custom = AppNotes.Parse(File.ReadAllBytes(path));
+        }
+        catch (Exception e) { Log.Info("app", "AppNotes.json: " + e.Message); }
+    }
+
+    private static async void Run(Func<Task> body)
+    {
+        try { await body(); } catch (Exception e) { Log.Info("app", e.ToString()); }
+    }
+
+    public void Dispose()
+    {
+        activity?.Dispose();
+        voice?.Dispose();
+        speaker?.Stop();
+        session?.Shutdown();
+        hotKey?.Dispose();
+        tray?.Dispose();
+    }
+
+    /// Passes everything to the bar, and says the model's messages aloud.
+    private sealed class SpokenUI(IAgentUI ui, ReplySpeaker speaker) : IAgentUI
+    {
+        public void AgentPhaseChanged(AgentPhase p) => ui.AgentPhaseChanged(p);
+        public void AgentActivity(string? t) => ui.AgentActivity(t);
+        public void AgentSaid(string t) { ui.AgentSaid(t); speaker.Say(t); }
+        public void AgentError(string t) => ui.AgentError(t);
+        public Task<bool> AgentConfirm(string q) { speaker.Say(q); return ui.AgentConfirm(q); }
+        public void AgentMetrics(TurnMetrics m) => ui.AgentMetrics(m);
+        public void AgentTaskStarted(string i) => ui.AgentTaskStarted(i);
+    }
+}
