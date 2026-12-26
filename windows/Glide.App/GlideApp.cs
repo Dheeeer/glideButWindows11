@@ -30,6 +30,7 @@ internal sealed class GlideApp : IDisposable
     private readonly DispatcherTimer settingsDelay = new() { Interval = TimeSpan.FromMilliseconds(600) }, drawingsFade = new() { Interval = TimeSpan.FromSeconds(8) };
     private string lastInstruction = "", shownModel = "";
     private int hintCheck;
+    private bool voiceFailed;
 
     public void Start(bool hidden)
     {
@@ -59,7 +60,11 @@ internal sealed class GlideApp : IDisposable
         bar.OnStop = StopTask;
         bar.OnToggleVoice = ToggleVoice;
         bar.OnOpenSettings = ShowSettings;
-        bar.OnRetry = () => { if (lastInstruction.Length > 0) Submit(lastInstruction, InputSource.Typed); };
+        bar.OnRetry = () =>
+        {
+            // After a microphone problem this means the microphone, not the last task over again.
+            if (voiceFailed) VoiceShortcut(); else if (lastInstruction.Length > 0) Submit(lastInstruction, InputSource.Typed);
+        };
         bar.OnPickModel = id => settings.Model = id;
         bar.ModelMenu = ModelMenu;
         bar.OnAnchorChanged = a => settings.BarAnchor = a;
@@ -68,7 +73,7 @@ internal sealed class GlideApp : IDisposable
         voice.OnLevel = bar.SetLevel;
         voice.OnUtterance = t => { bar.SetTranscript(null); Submit(t, InputSource.Voice); };
         voice.OnSilence = () => { voice.StopAndCommit(); bar.SetListening(false); };
-        voice.OnError = m => { bar.SetListening(false); bar.AgentError(m); };
+        voice.OnError = VoiceProblem;
 
         settingsDelay.Tick += (_, _) => { settingsDelay.Stop(); ApplySettings(); };
         void Later() { settingsDelay.Stop(); settingsDelay.Start(); }
@@ -102,6 +107,7 @@ internal sealed class GlideApp : IDisposable
 
     private void Submit(string text, InputSource source)
     {
+        voiceFailed = false;
         if (agent.Phase.IsBusy) bar.NoteSteer(text); else lastInstruction = text;
         speaker.Stop();
         // The keyboard goes back to your app right away, so the first look sees it in front.
@@ -144,8 +150,17 @@ internal sealed class GlideApp : IDisposable
         ToggleVoice();
     }
 
+    private void VoiceProblem(string message)
+    {
+        voiceFailed = true;
+        bar.SetListening(false);
+        bar.AgentError(message);
+    }
+
     private void ToggleVoice()
     {
+        voiceFailed = false;
+        bar.ClearError();
         if (voice.IsListening)
         {
             voice.StopAndCommit();
@@ -159,7 +174,7 @@ internal sealed class GlideApp : IDisposable
         Run(async () =>
         {
             try { await voice.Start(); }
-            catch (Exception e) { bar.SetListening(false); bar.AgentError(e.Message); }
+            catch (Exception e) { VoiceProblem(e.Message); }
         });
     }
 

@@ -276,7 +276,7 @@ internal sealed class CommandBar : Window, IAgentUI
     }
 
     /// Takes back a message that is no longer true.
-    public void ClearError(string text) { if (error == text) { error = null; Refresh(); } }
+    public void ClearError(string? text = null) { if (error is not null && (text is null || error == text)) { error = null; Refresh(); } }
 
     public void AgentMetrics(TurnMetrics m) { }
 
