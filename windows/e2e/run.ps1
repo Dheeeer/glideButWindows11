@@ -88,10 +88,13 @@ Stop-Process $p -Force -ErrorAction SilentlyContinue
 Copy-Item "$env:LOCALAPPDATA\Glide\glide.log" $Out -ErrorAction SilentlyContinue
 if (Test-Path "$Out\glide.log") { Get-Content "$Out\glide.log" }
 
+& "$PSScriptRoot\bar.ps1" $Glide $Out
+$failed += $LASTEXITCODE
+
 Start-Process $Glide -ArgumentList "--bar-snapshot `"$Out\bar`"" -Wait
 # Small previews in the log, for reviewing a run without downloading it.
 Add-Type -AssemblyName System.Drawing
-foreach ($f in Get-ChildItem "$Out\*.png") {
+foreach ($f in Get-ChildItem "$Out\ui-*.png", "$Out\draw-mid.png") {
   $i = [System.Drawing.Image]::FromFile($f.FullName); $w = [Math]::Min(760, $i.Width); $h = [int]($i.Height * $w / $i.Width)
   $s = New-Object System.Drawing.Bitmap $w, $h; $g = [System.Drawing.Graphics]::FromImage($s); $g.InterpolationMode = "HighQualityBicubic"; $g.DrawImage($i, 0, 0, $w, $h)
   $m = New-Object System.IO.MemoryStream; $s.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)

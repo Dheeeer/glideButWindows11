@@ -60,7 +60,10 @@ jobs:
 
       - name: End-to-end test
         shell: pwsh
-        run: windows/e2e/run.ps1 "$pwd\out\Glide\Glide.exe" "$pwd\e2e-out"
+        run: |
+          New-Item -ItemType Directory -Force e2e-out | Out-Null
+          Invoke-WebRequest "https://raw.githubusercontent.com/ggml-org/whisper.cpp/$env:WHISPER_COMMIT/samples/jfk.wav" -OutFile e2e-out/jfk.wav
+          windows/e2e/run.ps1 "$pwd\out\Glide\Glide.exe" "$pwd\e2e-out"
 
       - uses: actions/upload-artifact@v4
         if: always()

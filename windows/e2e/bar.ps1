@@ -1,0 +1,68 @@
+# The way a person uses it: Glide runs with its bar, the shortcut opens it, words are typed, a question is approved
+# with the keyboard, and Esc Esc stops a task. Usage: bar.ps1 <Glide.exe> <output folder>
+param([string]$Glide, [string]$Out)
+$failed = 0
+function Expect($what, $ok) { if ($ok) { Write-Host "PASS $what" } else { Write-Host "FAIL $what"; $script:failed++ } }
+Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class Keys {
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  public static void Press(params byte[] keys) {
+    foreach (var k in keys) keybd_event(k, 0, 0, UIntPtr.Zero); Thread.Sleep(60);
+    for (int i = keys.Length - 1; i >= 0; i--) keybd_event(keys[i], 0, 2, UIntPtr.Zero); Thread.Sleep(60);
+  }
+  public static void Text(string s) { foreach (char c in s) Press((byte)(c == ' ' ? 32 : char.ToUpper(c))); }
+}
+"@
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+function Shot($name) {
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $i.Save("$Out\$name.png"); $g.Dispose(); $i.Dispose()
+}
+function Wait-Log($pattern, $seconds) {
+  for ($i = 0; $i -lt $seconds * 5; $i++) { if ((Test-Path "$Out\ui-model.txt") -and (Get-Content -Raw "$Out\ui-model.txt") -match $pattern) { return $true }; Start-Sleep -Milliseconds 200 }
+  return $false
+}
+
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Glide" | Out-Null
+Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Glide\settings.json"
+ConvertTo-Json @(
+  "type ""typed through the bar""`nlook",
+  "confirm ""Add the second part?""`ntype "" and approved""`nlook",
+  "done",
+  "wait 9000`ntype "" MUST NOT APPEAR""`ndone",
+  "done") | Set-Content -Encoding utf8NoBOM "$Out\ui.json"
+$server = Start-Process python -ArgumentList "`"$PSScriptRoot\fake_model.py`" 8120 `"$Out\ui.json`" `"$Out\ui-model.txt`"" -PassThru -WindowStyle Hidden
+$app = Start-Process $Glide -PassThru; Start-Sleep 6
+Start-Process notepad; Start-Sleep 3
+Shot "ui-1rest"
+
+[Keys]::Press(0x11, 0x12, 0x20); Start-Sleep 1          # Ctrl+Alt+Space
+[Keys]::Text("write something for me now"); Start-Sleep -Milliseconds 400; Shot "ui-2typed"
+[Keys]::Press(0x0D)
+Expect "the instruction reached the model" (Wait-Log "<user>write something for me now</user>" 15)
+Expect "Glide looked at Notepad, not at itself" ((Get-Content -Raw "$Out\ui-model.txt") -match "app: Notepad")
+Expect "typing went to Notepad" (Wait-Log "=""?.?typed through the bar" 15)
+Start-Sleep 2; Shot "ui-3question"
+Expect "nothing ran before the approval" ((Get-Content -Raw "$Out\ui-model.txt") -notmatch "request 3")
+[Keys]::Press(0x11, 0x12, 0x20); Start-Sleep 1; [Keys]::Press(0x0D)   # focus the bar, Enter approves
+Expect "the approved step ran" (Wait-Log "typed through the bar and approved" 15)
+Start-Sleep 2; Shot "ui-4done"
+
+[Keys]::Press(0x11, 0x12, 0x20); Start-Sleep 1
+[Keys]::Text("now wait a while for me"); [Keys]::Press(0x0D)
+Expect "second task started" (Wait-Log "request 4" 15)
+Start-Sleep 2; [Keys]::Press(0x1B); Start-Sleep -Milliseconds 200; [Keys]::Press(0x1B); Start-Sleep 1; Shot "ui-5stopped"
+Start-Sleep 9
+$dump = Start-Process $Glide -ArgumentList "--dump-screen" -Wait -PassThru -RedirectStandardOutput "$Out\ui-final.txt"
+$final = Get-Content -Raw "$Out\ui-final.txt"; Write-Host $final
+Expect "Esc Esc stopped the task" ($final -notmatch "MUST NOT APPEAR" -and $final -match "and approved")
+Expect "Glide is still running" (-not $app.HasExited)
+Stop-Process $app, $server -Force -ErrorAction SilentlyContinue
+Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
+Get-Content "$env:LOCALAPPDATA\Glide\glide.log" -ErrorAction SilentlyContinue
+
+$p = Start-Process $Glide -ArgumentList "--transcribe `"$Out\jfk.wav`"" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
+$text = Get-Content -Raw "$Out\voice.txt"; Write-Host $text
+Expect "speech becomes text" (($text -replace "[^a-zA-Z ]", "" -replace "\s+", " ") -match "ask not what your country can do for you")
+exit $failed

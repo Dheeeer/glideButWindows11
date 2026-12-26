@@ -233,6 +233,22 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
 
     public void Dispose() { Close(); StopServer(); }
 
+    /// For testing without a microphone: the recording goes through the same segmenter and server.
+    public static async Task<string> TranscribeFile(string path)
+    {
+        using var v = new WhisperVoice(() => new VoiceOptions("", 0.7, "base"));
+        if (!await v.Prepare()) throw new InvalidOperationException(v.Status);
+        var samples = MemoryMarshal.Cast<byte, short>(File.ReadAllBytes(path).AsSpan(44)).ToArray();
+        var cut = new Segmenter(() => 0.7);
+        var parts = new List<string>();
+        foreach (short[] piece in samples.Concat(new short[Rate]).Chunk(Rate / 20))
+        {
+            cut.Add(piece);
+            if (cut.TakeFinished() is { } speech) parts.Add(await v.Transcribe(speech));
+        }
+        return string.Join(" | ", parts);
+    }
+
     /// Splits the microphone's audio into utterances at pauses, with a loudness threshold that follows the room's noise.
     internal sealed class Segmenter(Func<double> pauseSeconds)
     {

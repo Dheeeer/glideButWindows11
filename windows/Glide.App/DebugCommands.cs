@@ -16,6 +16,7 @@ namespace Glide.App;
 ///   --dump-screen [--delay seconds]          what the model would see for the front window
 ///   --run-task "…" [--model id] [--base-url url] [--timeout seconds]   really operates the PC; every question is declined
 ///   --bar-snapshot prefix                    pictures of the bar's states
+///   --transcribe file.wav                    speech to text on a 16 kHz mono recording
 ///   --list-models provider [--base-url url]
 internal static class DebugCommands
 {
@@ -37,6 +38,7 @@ internal static class DebugCommands
                 if (args.Contains("--dump-screen")) code = await Dump(Value("--delay"));
                 else if (Value("--run-task") is { } task) code = await RunTask(task, Value);
                 else if (Value("--bar-snapshot") is { } prefix) code = await Snapshots(prefix);
+                else if (Value("--transcribe") is { } wav) { Console.WriteLine("TEXT " + await Voice.WhisperVoice.TranscribeFile(wav)); code = 0; }
                 else if (Value("--list-models") is { } id) code = await ListModels(id, Value("--base-url"));
                 else Console.WriteLine("Unknown option. Known: --version, --dump-screen, --run-task, --bar-snapshot, --list-models");
             }
