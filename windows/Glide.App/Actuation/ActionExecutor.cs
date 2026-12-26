@@ -60,7 +60,7 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
     public void Enqueue(GlideAction action)
     {
         if (action.IsControl) return;
-        if (drop.IsDropping) { drop.Drop(action); return; }
+        if (drop.IsDropping) { drop.Drop(action); Delegate?.ExecutorDidSkip(action); return; }
         queue.Enqueue(action);
         if (!running) RunQueue(generation, cancel.Token);
     }
@@ -133,12 +133,17 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
             precedingConfirm = approvedConfirm is not null && Environment.TickCount64 - approvedConfirmAt < ApprovalWindowMs ? approvedConfirm : null;
             approvedConfirm = null;
         }
-        try { await Execute(action, ct); }
+        try
+        {
+            await Execute(action, ct);
+            if (gen == generation) Delegate?.ExecutorDidFinish(action);
+        }
         catch (OperationCanceledException) { }
         catch (Declined e)
         {
             if (gen != generation) return;
             AddFeedback("User declined: " + e.Message);
+            foreach (var a in queue) Delegate?.ExecutorDidSkip(a);
             drop.Start(null, queue);
             queue.Clear();
         }
@@ -147,12 +152,14 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
             if (gen != generation) return;
             if (e is not (Failed or AppLauncher.OpenException)) Log.Info("executor", $"{action.GetType().Name}: {e}");
             AddFeedback(e.Message);
+            List<GlideAction> skipped = BatchDrop.FailureDropsRest(action) ? [.. queue] : [];
             if (BatchDrop.FailureDropsRest(action))
             {
                 drop.Start(action.ShortDescription, queue);
                 queue.Clear();
             }
             Delegate?.ExecutorDidFail(action, e.Message);
+            foreach (var a in skipped) Delegate?.ExecutorDidSkip(a);
         }
     }
 

@@ -30,6 +30,32 @@ internal static class Theme
 
     public static nint Handle(Window w) => new WindowInteropHelper(w).EnsureHandle();
 
+    /// For ordinary windows such as Settings: lets clicks through while the agent clicks something behind them. The layered
+    /// style has to be there from the start, because adding it later flickers.
+    public static void PrepareLetThrough(Window w, bool hideFromCapture)
+    {
+        nint h = Handle(w);
+        Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE) | 0x80000); // WS_EX_LAYERED
+        Win32.SetLayeredWindowAttributes(h, 0, 255, 2);
+        Win32.SetWindowDisplayAffinity(h, hideFromCapture ? Win32.WDA_EXCLUDEFROMCAPTURE : 0);
+    }
+
+    /// Makes every window of ours that covers one of the points let the mouse through until the result is disposed.
+    public static IDisposable? LetThrough(IEnumerable<Window?> windows, IReadOnlyList<Glide.Core.PointD> points)
+    {
+        var changed = new List<nint>();
+        foreach (var w in windows)
+        {
+            if (w is not { IsVisible: true }) continue;
+            nint h = Handle(w);
+            if (Win32.IsIconic(h) || !points.Any(WindowTools.Frame(h).Contains)) continue;
+            Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE) | Win32.WS_EX_TRANSPARENT);
+            changed.Add(h);
+        }
+        return changed.Count == 0 ? null : new Undo(() => { foreach (nint h in changed) Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE) & ~Win32.WS_EX_TRANSPARENT); });
+    }
+    private sealed class Undo(Action a) : IDisposable { public void Dispose() => a(); }
+
     /// Glide's windows stay out of Alt+Tab, and out of the screenshots the model gets.
     public static void MakeAuxiliary(Window w, bool clickThrough, bool hideFromCapture)
     {

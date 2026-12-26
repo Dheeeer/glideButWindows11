@@ -34,6 +34,8 @@ public sealed record AgentSettings
     public int SettleDelayMs { get; init; } = 120;
     public int SparseElementThreshold { get; init; } = 12;
     public bool InstantCommands { get; init; } = true;
+    /// The model gives a short reason with each set of commands, for the thought process window.
+    public bool ExplainSteps { get; init; }
 }
 
 /// Latency numbers for the most recent model turn.
@@ -68,6 +70,10 @@ public interface IActionExecutorDelegate
     void ExecutorDidFail(GlideAction action, string error);
     Task<bool> ExecutorNeedsConfirmation(string message);
     void ExecutorDidSay(string text);
+    /// The action ran without a failure.
+    void ExecutorDidFinish(GlideAction action) { }
+    /// The action was dropped because an earlier one failed or was declined.
+    void ExecutorDidSkip(GlideAction action) { }
 }
 
 /// The user-facing surface the agent loop reports to (the command bar).

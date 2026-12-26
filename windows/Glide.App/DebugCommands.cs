@@ -17,6 +17,7 @@ namespace Glide.App;
 ///   --run-task "…" [--model id] [--base-url url] [--timeout seconds]   really operates the PC; every question is declined
 ///   --bar-snapshot prefix                    pictures of the bar's states
 ///   --transcribe file.wav [--volume 0.01] [--hiss 15] [--no-isolation]   speech to text on a 16 kHz mono recording
+///   --thoughts-snapshot folder               the thought process window with an example, for 12 seconds
 ///   --list-models provider [--base-url url]
 internal static class DebugCommands
 {
@@ -40,6 +41,7 @@ internal static class DebugCommands
                 else if (Value("--run-task") is { } task) code = await RunTask(task, Value);
                 else if (Value("--bar-snapshot") is { } prefix) code = await Snapshots(prefix);
                 else if (Value("--transcribe") is { } wav) { Console.WriteLine("TEXT " + await Voice.WhisperVoice.TranscribeFile(wav, Number("--volume", 1), Number("--hiss", 0), !args.Contains("--no-isolation"))); code = 0; }
+                else if (Value("--thoughts-snapshot") is { } to) code = await ThoughtsSnapshot(to);
                 else if (Value("--list-models") is { } id) code = await ListModels(id, Value("--base-url"));
                 else Console.WriteLine("Unknown option. Known: --version, --dump-screen, --run-task, --bar-snapshot, --list-models");
             }
@@ -107,6 +109,33 @@ internal static class DebugCommands
         if (ModelPreset.Preset(id) is not { } preset) { Console.WriteLine($"Unknown provider {id}"); return 2; }
         var config = preset.MakeConfig(null, new SecretStore().Key(id), "", baseUrl is null ? null : new Uri(baseUrl));
         foreach (string m in await HttpModelSession.ListModels(config)) Console.WriteLine(m);
+        return 0;
+    }
+
+    /// The thought process window with a made-up task, kept open for a while so a screenshot can be taken.
+    private static async Task<int> ThoughtsSnapshot(string folder)
+    {
+        var r = new TaskRecorder(folder, () => 20);
+        r.Begin("Where do I turn on dark mode?", "haiku");
+        r.Add(TraceKind.Say, "Pick Dark in the list I circled.");
+        r.End("Done");
+        r.Begin("Reply to Sam saying I'll be ten minutes late", "haiku");
+        r.Add(TraceKind.Look, "Looked at Slack: Sam Rivera", "64 items on screen, plus a screenshot", ms: 212);
+        r.Add(TraceKind.Thought, "Decided what to do", ms: 840);
+        r.Add(TraceKind.Why, "The conversation with Sam is open, so I can write in the message box.");
+        var click = new GlideAction.Click(new Target.Element(4));
+        r.ActionStarted(click, "Click “Message Sam”"); r.ActionFinished(click);
+        var type = new GlideAction.TypeText("Hi Sam, I'm running about ten minutes late. See you soon!");
+        r.ActionStarted(type, "Type “Hi Sam, I'm running about ten minutes l…”"); r.ActionFinished(type);
+        r.Add(TraceKind.Question, "Send the message to Sam?", null, TraceStatus.Approved);
+        r.ActionFailed(new GlideAction.Click(new Target.Element(9)), "#9 “Send” is no longer on screen; look again");
+        r.Add(TraceKind.Look, "Looked at Slack: Sam Rivera", "61 items on screen", ms: 180);
+        r.Add(TraceKind.Why, "The message is still in the box, so I'll send it with Enter.");
+        r.ActionStarted(new GlideAction.Key(new KeyCombo("return")), "Press Enter");
+        var w = new ThoughtsWindow(r);
+        w.Show();
+        w.Activate();
+        await Task.Delay(12_000);
         return 0;
     }
 

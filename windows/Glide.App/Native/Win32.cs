@@ -49,6 +49,7 @@ internal static unsafe class Win32
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint h, int i);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern nint SetWindowLongPtr(nint h, int i, nint v);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(nint h, nint after, int x, int y, int w, int hh, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(nint h, uint key, byte alpha, uint flags);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(nint h, uint affinity);
     [DllImport("user32.dll")] public static extern nint MonitorFromPoint(POINT p, uint flags);
     [DllImport("user32.dll")] public static extern nint MonitorFromWindow(nint h, uint flags);

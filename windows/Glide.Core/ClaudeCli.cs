@@ -301,7 +301,7 @@ public static class ClaudeCli
         var model = settings.Model.Trim();
         var effort = settings.Effort.Trim();
         return new ClaudeLaunchConfig(path, model.Length == 0 ? "haiku" : model, effort.Length == 0 ? "low" : effort,
-            SystemPrompt.Build(settings.CustomInstructions), workingDirectory());
+            SystemPrompt.Build(settings.CustomInstructions, settings.ExplainSteps), workingDirectory());
     }
 }
 

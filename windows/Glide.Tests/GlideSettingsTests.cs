@@ -89,8 +89,8 @@ public sealed class GlideSettingsTests : IDisposable
         s.CustomInstructions = "Be brief";
         var c = s.ApiModelConfig("openai/gpt-x", "k")!;
         Check.Equal("gpt-x", c.Model);
-        Check.Equal(SystemPrompt.Build("Be brief"), c.SystemPrompt);
-        Check.Equal(SystemPrompt.ExampleReply, c.ExampleReply);
+        Check.Equal(SystemPrompt.Build("Be brief", true), c.SystemPrompt);
+        Check.Equal(SystemPrompt.ExampleReplyFor(true), c.ExampleReply);
         Check.True(c.SendsImages);
         s.SetImageMode(ProviderImageMode.Never, ModelPreset.OpenAI);
         Check.False(s.ApiModelConfig("openai/gpt-x", "k")!.SendsImages);

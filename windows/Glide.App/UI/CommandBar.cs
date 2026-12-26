@@ -20,7 +20,7 @@ namespace Glide.App.UI;
 internal sealed class CommandBar : Window, IAgentUI
 {
     public Action<string>? OnSubmit;
-    public Action? OnStop, OnToggleVoice, OnOpenSettings, OnRetry;
+    public Action? OnStop, OnToggleVoice, OnOpenSettings, OnRetry, OnOpenThoughts;
     public Action<string>? OnPickModel;
     public Func<IReadOnlyList<(string Title, IReadOnlyList<ModelChoice> Choices)>>? ModelMenu;
     public Action<BarAnchor>? OnAnchorChanged;
@@ -45,7 +45,7 @@ internal sealed class CommandBar : Window, IAgentUI
     private readonly TextBox field;
     private readonly TextBlock placeholder, headline, elapsed, confirmLabel, errorLabel, footnote, glyph;
     private readonly System.Windows.Controls.Image picture;
-    private readonly Button iconButton, mic, stop, model;
+    private readonly Button iconButton, mic, stop, model, thoughts;
     private readonly StackPanel conversation, confirmPanel, errorPanel, footer;
     private readonly ScrollViewer conversationScroll;
     private readonly StackPanel wave;
@@ -120,7 +120,11 @@ internal sealed class CommandBar : Window, IAgentUI
         model.Height = 26;
         footer = new StackPanel { Margin = new(16, 0, 10, 8) };
         var footerRow = new DockPanel();
+        thoughts = BarButton(new TextBlock { Text = "Open thought process", FontSize = 12, Margin = new(8, 0, 8, 0) }, "Open thought process", () => OnOpenThoughts?.Invoke());
+        thoughts.Width = double.NaN;
+        thoughts.Height = 26;
         Dock(footerRow, model, System.Windows.Controls.Dock.Right);
+        Dock(footerRow, thoughts, System.Windows.Controls.Dock.Right);
         footerRow.Children.Add(footnote);
         footer.Children.Add(footerRow);
 
@@ -231,19 +235,6 @@ internal sealed class CommandBar : Window, IAgentUI
             bars[i].Height = 4 + 18 * Math.Clamp(level * shape * (0.8 + Random.Shared.NextDouble() * 0.4), 0, 1);
         }
     }
-
-    /// The mouse goes through the bar while Glide clicks something behind it.
-    public IDisposable? LetThrough(IReadOnlyList<PointD> points)
-    {
-        if (!IsVisible) return null;
-        nint h = Theme.Handle(this);
-        var frame = WindowTools.Frame(h);
-        if (!points.Any(frame.Contains)) return null;
-        nint ex = Win32.GetWindowLongPtr(h, Win32.GWL_EXSTYLE);
-        Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, ex | Win32.WS_EX_TRANSPARENT);
-        return new Restore(() => Win32.SetWindowLongPtr(h, Win32.GWL_EXSTYLE, ex & ~Win32.WS_EX_TRANSPARENT));
-    }
-    private sealed class Restore(Action a) : IDisposable { public void Dispose() => a(); }
 
     public void NoteStopRequested() => stopRequested = true;
 
@@ -456,7 +447,7 @@ internal sealed class CommandBar : Window, IAgentUI
         Foreground = field.Foreground = field.CaretBrush = headline.Foreground = Theme.Text;
         placeholder.Foreground = elapsed.Foreground = footnote.Foreground = Theme.Muted;
         foreach (var b in bars) b.Fill = Theme.Accent;
-        foreach (var b in new[] { iconButton, mic, stop, model }) Paint(b);
+        foreach (var b in new[] { iconButton, mic, stop, model, thoughts }) Paint(b);
         ((TextBlock)mic.Content).Foreground = listening ? Theme.Accent : Theme.Text;
 
         bool close = hover && !HasPendingConfirmation;
@@ -499,7 +490,7 @@ internal sealed class CommandBar : Window, IAgentUI
         conversationScroll.Visibility = Vis(open && messages.Count > 0);
         conversationScroll.ScrollToEnd();
 
-        footer.Visibility = Vis(focused || (hint is not null && open));
+        footer.Visibility = Vis(focused || Busy || (hint is not null && open));
         footnote.Text = (hint is null ? null : Brand.T(hint)) ?? (Busy ? "Esc twice stops the task" : "Enter to send, Ctrl+D to talk");
         footnote.Foreground = hint is null ? Theme.Muted : Theme.DangerText;
         ((TextBlock)model.Content).Text = modelName + "  ▾";

@@ -27,6 +27,8 @@ internal sealed class GlideApp : IDisposable
     private IVoice voice = null!;
     private ReplySpeaker speaker = null!;
     private SettingsWindow? settingsWindow;
+    private ThoughtsWindow? thoughtsWindow;
+    private TaskRecorder recorder = null!;
     private readonly DispatcherTimer settingsDelay = new() { Interval = TimeSpan.FromMilliseconds(600) }, drawingsFade = new() { Interval = TimeSpan.FromSeconds(8) };
     private string lastInstruction = "", shownModel = "";
     private int hintCheck;
@@ -45,7 +47,7 @@ internal sealed class GlideApp : IDisposable
         overlay = new Overlay(() => settings.HideFromScreenCapture);
         var executor = new ActionExecutor(perception, overlay, () => settings.MouseSpeed.GlideSeconds());
         bar = new CommandBar(settings.BarAnchor, settings.HideFromScreenCapture);
-        executor.PassThrough = bar.LetThrough;
+        executor.PassThrough = points => Theme.LetThrough([bar, settingsWindow, thoughtsWindow], points);
         session = new ModelSessionRouter(settings, secrets);
         speaker = new ReplySpeaker(() => settings.SpeakReplies);
         agent = new AgentController(session, perception, executor, new SpokenUI(bar, speaker), () => settings.AgentSettings)
@@ -53,6 +55,7 @@ internal sealed class GlideApp : IDisposable
             FrontmostAppId = () => WindowTools.Describe(WindowTools.Target())?.AppId,
             LocateCli = async s => await ClaudeCli.ResolveAsync(s.ClaudePath) is not null,
             OnPhaseChange = PhaseChanged,
+            Trace = recorder = new TaskRecorder(Path.Combine(Program.DataFolder, "Thoughts"), () => settings.SavedTasks),
         };
         voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel, settings.AfterCommand == AfterCommand.StopListening, settings.VoiceIsolation, settings.AutomaticVolume));
         activity = new UserActivityMonitor { PauseOnInput = settings.PauseOnUserInput, OnUserTakeover = agent.UserTookOver, OnUserIdle = agent.UserResumed, OnDoubleEscape = StopTask };
@@ -62,6 +65,7 @@ internal sealed class GlideApp : IDisposable
         bar.OnStop = StopTask;
         bar.OnToggleVoice = ToggleVoice;
         bar.OnOpenSettings = ShowSettings;
+        bar.OnOpenThoughts = ShowThoughts;
         bar.OnRetry = () =>
         {
             // After a microphone problem this means the microphone, not the last task over again.
@@ -187,9 +191,23 @@ internal sealed class GlideApp : IDisposable
         {
             settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status, voice.Test);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
+            Theme.PrepareLetThrough(settingsWindow, settings.HideFromScreenCapture);
             settingsWindow.Show();
         }
         settingsWindow.Activate();
+    }
+
+    private void ShowThoughts()
+    {
+        if (thoughtsWindow is null)
+        {
+            thoughtsWindow = new ThoughtsWindow(recorder);
+            thoughtsWindow.Closed += (_, _) => thoughtsWindow = null;
+            Theme.PrepareLetThrough(thoughtsWindow, settings.HideFromScreenCapture);
+            thoughtsWindow.Show();
+        }
+        if (thoughtsWindow.WindowState == System.Windows.WindowState.Minimized) thoughtsWindow.WindowState = System.Windows.WindowState.Normal;
+        thoughtsWindow.Activate();
     }
 
     private void ShowSetup()
@@ -205,6 +223,8 @@ internal sealed class GlideApp : IDisposable
     private void ApplySettings()
     {
         activity.PauseOnInput = settings.PauseOnUserInput;
+        recorder.Prune();
+        foreach (var w in new System.Windows.Window?[] { settingsWindow, thoughtsWindow }) if (w is not null) Theme.PrepareLetThrough(w, settings.HideFromScreenCapture);
         RegisterHotKeys();
         Theme.MakeAuxiliary(bar, false, settings.HideFromScreenCapture);
         ShowModel();
@@ -292,6 +312,7 @@ internal sealed class GlideApp : IDisposable
     public void Dispose()
     {
         activity?.Dispose();
+        recorder?.End("Interrupted");
         voice?.Dispose();
         speaker?.Stop();
         session?.Shutdown();

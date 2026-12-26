@@ -81,6 +81,7 @@ public sealed class SettingsWindow : Window
         BuildProvider(body);
         BuildBehaviour(body);
         BuildVoice(body, voiceStatus, microphoneTest);
+        BuildThoughts(body);
         BuildName(body);
         BuildApp(body);
         }
@@ -519,6 +520,13 @@ public sealed class SettingsWindow : Window
         });
         cleanups.Add(Stop);
         return Stack(button, meter, status);
+    }
+
+    private void BuildThoughts(Panel body)
+    {
+        body.Children.Add(Header("Thought process"));
+        Row(body, "", Check("Explain each step", settings.ExplainSteps, v => settings.ExplainSteps = v));
+        Row(body, "Tasks to keep", Slide("Tasks to keep", 5, 200, 5, settings.SavedTasks, v => $"{v:0}", v => settings.SavedTasks = (int)v));
     }
 
     private void BuildName(Panel body)

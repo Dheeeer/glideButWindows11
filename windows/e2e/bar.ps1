@@ -71,7 +71,7 @@ Stop-Process $app -Force; Start-Sleep 1
 Remove-Item "$env:LOCALAPPDATA\Wlide\icon.png"
 Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Wlide\settings.json"
 ConvertTo-Json @(
-  "type ""typed through the bar""`nlook",
+  "why ""It is empty, so I can type.""`ntype ""typed through the bar""`nlook",
   "confirm ""Add the second part?""`ntype "" and approved""`nlook",
   "done",
   "wait 9000`ntype "" MUST NOT APPEAR""`ndone",
@@ -108,6 +108,16 @@ Expect "Glide is still running" (-not $app.HasExited)
 Stop-Process $app, $server -Force -ErrorAction SilentlyContinue
 Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
 Get-Content "$env:LOCALAPPDATA\Wlide\wlide.log" -ErrorAction SilentlyContinue
+
+# The thought process of those tasks, saved and shown.
+$files = Get-ChildItem "$env:LOCALAPPDATA\Wlide\Thoughts\*.json"
+$all = ($files | Sort-Object Name | ForEach-Object { Get-Content -Raw $_ }) -join "`n"; Write-Host $all
+Expect "both tasks were recorded" ($files.Count -eq 2 -and $all -match "write something for me now" -and $all -match "now wait a while")
+Expect "actions, reasons and answers are recorded" ($all -match '"Action".*typed through the bar' -and $all -match "It is empty, so I can type" -and $all -match '"Approved"')
+Expect "a stopped task says so" ($all -match '"Outcome":"Stopped"')
+$p = Start-Process $Glide -ArgumentList "--thoughts-snapshot `"$Out\thoughts`"" -PassThru; Start-Sleep 7; Shot "ui-6thoughts"
+Expect "the thought process window lists tasks and space" (($null -ne (Find "Where do I turn on dark mode?")) -and ($null -ne (Find "Space used")))
+$p.WaitForExit(20000) | Out-Null
 
 # Speech at full volume, then faint and with noise, as from a microphone far away.
 foreach ($c in @(@("normal", ""), @("faint", "--volume 0.01"), @("faint in noise", "--volume 0.02 --hiss 15"), @("no isolation", "--volume 0.01 --no-isolation"))) {

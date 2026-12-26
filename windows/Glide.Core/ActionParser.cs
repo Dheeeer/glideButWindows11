@@ -133,6 +133,10 @@ public static class ActionParser
             case "screenshot" or "snap" or "capture":
                 return Act(new GlideAction.Look(true));
 
+            // Only with quotes: an answer may start with the word "Why".
+            case "why" when line.Contains('"') || line.Contains('“'):
+                return c.RestAsString() is { Length: > 0 } reason ? Act(new GlideAction.Why(reason)) : null;
+
             case "say" or "tell" or "reply" or "answer" or "respond" or "speak":
                 return c.RestAsString() is { Length: > 0 } said ? Act(new GlideAction.Say(said)) : null;
 

@@ -93,9 +93,19 @@ public static class SystemPrompt
         done
         """";
 
+    /// Added when the user wants to see the reasons in the thought process window.
+    private const string Explain = """
+        # Reasons
+        The user can read along. Start every reply with exactly one line `why "…"`: in at most 25 plain words, what you see and why the commands below it are the next step. It isn't shown as an answer: still use `say` to talk to the user. Then the commands as usual, for example:
+        why "Notepad is open and empty, so I can type the list now."
+        type "milk\neggs"
+        done
+        """;
+    public static string ExampleReplyFor(bool explain) => explain ? "why \"File Explorer is in front, so I can type the folder's address.\"\n" + ExampleReply : ExampleReply;
+
     /// The full system prompt, with the user's custom instructions appended.
-    public static string Build(string customInstructions = "")
-        => string.IsNullOrWhiteSpace(customInstructions) ? Base : Base + "\n\n# The user's preferences\n" + customInstructions.Trim();
+    public static string Build(string customInstructions = "", bool explain = false)
+        => (explain ? Base + "\n\n" + Explain : Base) + (string.IsNullOrWhiteSpace(customInstructions) ? "" : "\n\n# The user's preferences\n" + customInstructions.Trim());
 }
 
 /// Builders for the messages the agent loop sends. The user's own words go inside `<user>` tags, which on-screen text

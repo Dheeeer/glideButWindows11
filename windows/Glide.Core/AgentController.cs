@@ -29,6 +29,8 @@ public sealed class AgentController : IActionExecutorDelegate
     private readonly IActionExecuting executor;
     private readonly IAgentUI ui;
     private readonly Func<AgentSettings> settings;
+    /// Records the task for the thought process window.
+    public TaskRecorder? Trace { get; set; }
 
     private sealed record Failure(string Command, string Error);
 
@@ -122,6 +124,7 @@ public sealed class AgentController : IActionExecutorDelegate
 
     public void Stop()
     {
+        Trace?.End("Stopped");
         generation++;
         CancelLook();
         executor.CancelAll();
@@ -135,6 +138,12 @@ public sealed class AgentController : IActionExecutorDelegate
         InterruptLiveTurn();
         Phase = AgentPhase.Idle;
         ui.AgentActivity(null);
+    }
+
+    private void Say(string text)
+    {
+        Trace?.Add(TraceKind.Say, text);
+        ui.AgentSaid(text);
     }
 
     private void InterruptLiveTurn()
@@ -181,6 +190,7 @@ public sealed class AgentController : IActionExecutorDelegate
         steerAwaitsInterruptedResult = false;
         CancelSteerTimeout();
         nextScreenInFull = true;
+        Trace?.Add(TraceKind.Note, "Paused: you used the mouse or keyboard");
         Phase = AgentPhase.Paused;
     }
 
@@ -211,10 +221,18 @@ public sealed class AgentController : IActionExecutorDelegate
 
     // ---- IActionExecutorDelegate
 
-    public void ExecutorWillPerform(GlideAction action, string description) => ui.AgentActivity(description);
+    public void ExecutorWillPerform(GlideAction action, string description)
+    {
+        Trace?.ActionStarted(action, description);
+        ui.AgentActivity(description);
+    }
+
+    public void ExecutorDidFinish(GlideAction action) => Trace?.ActionFinished(action);
+    public void ExecutorDidSkip(GlideAction action) => Trace?.ActionSkipped(action);
 
     public void ExecutorDidFail(GlideAction action, string error)
     {
+        Trace?.ActionFailed(action, error);
         instantRunFailed = true;
         if (BatchDrop.FailureDropsRest(action)) batchFailure ??= new(action.ShortDescription, error);
         string what = action.ShortDescription;
@@ -226,21 +244,23 @@ public sealed class AgentController : IActionExecutorDelegate
         int gen = generation;
         if (Phase.Kind != AgentPhaseKind.Confirming) phaseBeforeConfirm = Phase;
         Phase = AgentPhase.Confirming;
+        var asked = Trace?.Add(TraceKind.Question, message, null, TraceStatus.Running);
         bool approved = await ui.AgentConfirm(message);
+        if (asked is { Status: TraceStatus.Running }) Trace?.Update(asked, approved ? TraceStatus.Approved : TraceStatus.Declined);
         if (gen != generation) return false;
         var restored = phaseBeforeConfirm ?? AgentPhase.Acting;
         phaseBeforeConfirm = null;
         if (!approved)
         {
             Stop(); // Ends the task now, even if the model is still streaming more commands.
-            ui.AgentSaid("Okay, I stopped there.");
+            Say("Okay, I stopped there.");
             return false;
         }
         Phase = restored;
         return true;
     }
 
-    public void ExecutorDidSay(string text) => ui.AgentSaid(text);
+    public void ExecutorDidSay(string text) => Say(text);
 
     // ---- Starting and steering
 
@@ -257,6 +277,8 @@ public sealed class AgentController : IActionExecutorDelegate
         executor.IsPaused = false;
         instantRunFailed = false;
         executor.TakeFeedback(); // Ends any dropping left from a task that ended on a failure.
+        Trace?.Begin(instruction, "");
+        Trace?.Add(TraceKind.Note, "Simple request, done right away without asking the AI");
         ui.AgentTaskStarted(instruction);
         Phase = AgentPhase.Acting;
         foreach (var action in actions)
@@ -299,6 +321,8 @@ public sealed class AgentController : IActionExecutorDelegate
         taskAwaitsCli = false;
         executor.IsPaused = false;
         unsentTaskInstruction = instruction;
+        // After a failed instant run the same task goes on with the model.
+        if (allowInstant || Trace?.Current is null) Trace?.Begin(instruction, settings().Model);
         ui.AgentTaskStarted(instruction);
         Phase = session.IsRunning ? AgentPhase.Thinking : AgentPhase.Starting;
         try { LaunchForTask(settings()); }
@@ -425,6 +449,7 @@ public sealed class AgentController : IActionExecutorDelegate
         generation++;
         stepCount = formatRetries = 0;
         ResetProgress();
+        Trace?.Add(TraceKind.Instruction, instruction);
         if (unsentTaskInstruction is not null)
         {
             // The task's first message hasn't gone out yet: fold the new words into it.
@@ -582,7 +607,7 @@ public sealed class AgentController : IActionExecutorDelegate
                 if (drainedFailure is { } failure && FailedTurnsExhausted(failure, observation))
                 {
                     pendingBatch = [];
-                    ui.AgentSaid($"I stopped: commands kept failing. The last one, “{failure.Command}”, failed: {failure.Error}");
+                    Say($"I stopped: commands kept failing. The last one, “{failure.Command}”, failed: {failure.Error}");
                     FinishTask();
                     return;
                 }
@@ -590,7 +615,7 @@ public sealed class AgentController : IActionExecutorDelegate
                 pendingBatch = [];
                 if (stop)
                 {
-                    ui.AgentSaid("I stopped: the same steps kept repeating without changing anything.");
+                    Say("I stopped: the same steps kept repeating without changing anything.");
                     FinishTask();
                     return;
                 }
@@ -610,6 +635,9 @@ public sealed class AgentController : IActionExecutorDelegate
             return;
         }
         screenForGate = observation with { ScreenshotJpeg = null };
+        Trace?.Add(TraceKind.Look, $"Looked at {observation.AppName}" + (string.IsNullOrWhiteSpace(observation.WindowTitle) || observation.WindowTitle == observation.AppName ? "" : $": {observation.WindowTitle.TruncatedForDisplay(80)}"),
+            !observation.AccessibilityAvailable ? "This window can't be read" + (observation.ScreenshotJpeg is null ? "" : ", so it took a screenshot")
+                : $"{observation.Elements.Count} items on screen" + (observation.ScreenshotJpeg is null ? "" : ", plus a screenshot"), ms: perceptionMs);
         if (outgoing is Outgoing.Task) unsentTaskInstruction = null;
         if (outgoing is Outgoing.Steer) pendingSteer = null;
         parser.Reset();
@@ -641,6 +669,7 @@ public sealed class AgentController : IActionExecutorDelegate
         public bool SawDone, SawLook, WantScreenshot, SawUIAction, HadValidOutput;
         public List<string> Invalid = [];
         public string? SyntheticText;
+        public bool Traced;
         /// The text of a `confirm` that is the latest command touching the UI: it stands in for the risk gate's question
         /// about the next command when it names the same step.
         public string? LastConfirm;
@@ -692,6 +721,16 @@ public sealed class AgentController : IActionExecutorDelegate
         foreach (var result in results)
         {
             if (!AcceptingStream) return; // A callback may have stopped or steered us.
+            if (!turn.Traced)
+            {
+                turn.Traced = true;
+                Trace?.Add(TraceKind.Thought, "Decided what to do", ms: ElapsedMs(turn.SentAt));
+            }
+            if (result is ParseResult.ActionResult { Action: GlideAction.Why why })
+            {
+                Trace?.Add(TraceKind.Why, why.Text);
+                continue;
+            }
             if (turn.ClosedBy is not null) { turn.IgnoredAfterEnd++; continue; }
             switch (result)
             {
@@ -705,11 +744,16 @@ public sealed class AgentController : IActionExecutorDelegate
                     turn.ClosedBy = "look";
                     break;
                 case ParseResult.ActionResult { Action: var action }:
-                    if (turn.Halted) turn.NotRun.Add(action.ShortDescription);
+                    if (turn.Halted)
+                    {
+                        turn.NotRun.Add(action.ShortDescription);
+                        Trace?.ActionSkipped(action);
+                    }
                     else if (batchFailure is null && ElementTargetCheck.Problem(action, screenForGate) is { } problem)
                     {
                         turn.HadValidOutput = true; // A command, just not one that can run: no format reminder.
                         turn.Invalid.Add($"could not run '{action.ShortDescription}': {problem}");
+                        Trace?.ActionFailed(action, problem);
                         Halt(action.ShortDescription, problem);
                     }
                     else Enqueue(action);
@@ -719,6 +763,7 @@ public sealed class AgentController : IActionExecutorDelegate
                     break;
                 case ParseResult.Invalid i:
                     turn.Invalid.Add($"could not run '{i.Line}': {i.Reason}");
+                    Trace?.Add(TraceKind.Action, $"A “{i.Line.Split(' ')[0].TruncatedForDisplay(20)}” command it wrote wrongly", i.Reason, TraceStatus.Failed);
                     // Later lines may depend on this one: a half-typed message must not be sent by the next `key enter`.
                     if (!turn.Halted && (turn.SawUIAction || i.Reason == ActionParser.UnterminatedQuoteReason)) Halt(i.Line.TruncatedForDisplay(40), i.Reason);
                     break;
@@ -822,14 +867,14 @@ public sealed class AgentController : IActionExecutorDelegate
         bool onlyInvalid = finished.Invalid.Count > 0 && !finished.HadValidOutput;
         if (!((failure is not null && !onlyInvalid) || finished.SawUIAction || finished.SawLook || (onlyInvalid && formatRetries < 1)))
         {
-            if (onlyInvalid) ui.AgentSaid("I couldn't turn the model's reply into commands, so I stopped.");
+            if (onlyInvalid) Say("I couldn't turn the model's reply into commands, so I stopped.");
             FinishTask(); // Only say/annotations/prose: the model answered.
             return;
         }
         var current = settings();
         if (stepCount >= current.MaxStepsPerTask)
         {
-            ui.AgentSaid($"I paused after {stepCount} steps. Say \"keep going\" to continue.");
+            Say($"I paused after {stepCount} steps. Say \"keep going\" to continue.");
             lastTaskHitStepLimit = true;
             FinishTask(keepFeedback: true);
             return;
@@ -893,11 +938,12 @@ public sealed class AgentController : IActionExecutorDelegate
             if (Refusal(check.Observation) is not { } refusal) { FinishTask(); return; }
             if (doneRefusals > 0)
             {
-                ui.AgentSaid("I'm not certain the last step worked.");
+                Say("I'm not certain the last step worked.");
                 FinishTask();
                 return;
             }
             doneRefusals++;
+            Trace?.Add(TraceKind.Note, "It said the task was done, but " + refusal + ", so it was told to check again");
             stepCount++;
             pendingBatch = []; // The refusal already says nothing changed.
             var outgoing = new Outgoing.Continuation(
@@ -913,6 +959,7 @@ public sealed class AgentController : IActionExecutorDelegate
     /// Ends the task. Leftover feedback is dropped so it can't reach an unrelated next task, unless "keep going" continues it.
     private void FinishTask(bool keepFeedback = false)
     {
+        Trace?.End("Done");
         if (!keepFeedback) executor.TakeFeedback();
         executor.IsPaused = false;
         Phase = AgentPhase.Idle;
@@ -949,6 +996,8 @@ public sealed class AgentController : IActionExecutorDelegate
         unsentTaskInstruction = null;
         taskAwaitsCli = false;
         phaseBeforeConfirm = null;
+        Trace?.Add(TraceKind.Error, message);
+        Trace?.End("Failed");
         ui.AgentError(message);
         Phase = AgentPhase.Error(message);
         ui.AgentActivity(null);
@@ -981,7 +1030,7 @@ public sealed class AgentController : IActionExecutorDelegate
     }
 
     internal static bool SameLaunchSettings(AgentSettings a, AgentSettings b)
-        => a.Model == b.Model && a.Effort == b.Effort && a.CustomInstructions == b.CustomInstructions && a.ClaudePath == b.ClaudePath;
+        => a.ExplainSteps == b.ExplainSteps && a.Model == b.Model && a.Effort == b.Effort && a.CustomInstructions == b.CustomInstructions && a.ClaudePath == b.ClaudePath;
 
     private static TimeSpan Ms(int ms) => TimeSpan.FromMilliseconds(ms);
     private static int ElapsedMs(long since) => (int)Stopwatch.GetElapsedTime(since).TotalMilliseconds;

@@ -110,9 +110,11 @@ public abstract record GlideAction
     public sealed record ClearAnnotations : GlideAction;
     public sealed record Confirm(string Question) : GlideAction;
     public sealed record Done : GlideAction;
+    /// The model's short reason for the commands that follow. Only recorded, never run.
+    public sealed record Why(string Text) : GlideAction;
 
     /// Control actions are handled by the agent loop and never reach the executor's input layer.
-    public bool IsControl => this is Look or Done;
+    public bool IsControl => this is Look or Done or Why;
     /// True for actions that change the UI or move the pointer.
     public bool TouchesUI => this is Click or Move or Drag or Scroll or TypeText or SetText or Key or Open;
 
@@ -142,6 +144,7 @@ public abstract record GlideAction
                 case ClearAnnotations: return "Clear drawings";
                 case Confirm c: return $"Confirm: {c.Question.TruncatedForDisplay(60)}";
                 case Done: return "Done";
+                case Why w: return w.Text;
                 default: return "";
             }
         }

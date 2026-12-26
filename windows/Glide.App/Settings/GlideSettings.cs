@@ -128,6 +128,8 @@ public sealed partial class GlideSettings
     private Shortcut hotKey = Shortcut.Default;
     private Shortcut? voiceHotKey;
     private string appName = DefaultName;
+    private bool explainSteps = true;
+    private int savedTasks = 20;
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
@@ -185,6 +187,10 @@ public sealed partial class GlideSettings
     public bool InstantCommands { get => instantCommands; set => Set(ref instantCommands, value); }
     public bool HideFromScreenCapture { get => hideFromScreenCapture; set => Set(ref hideFromScreenCapture, value); }
     public bool HasCompletedSetup { get => hasCompletedSetup; set => Set(ref hasCompletedSetup, value); }
+    /// The AI adds a short reason to each set of steps.
+    public bool ExplainSteps { get => explainSteps; set => Set(ref explainSteps, value); }
+    /// How many tasks' thought processes are kept.
+    public int SavedTasks { get => savedTasks; set => Set(ref savedTasks, Math.Clamp(value, 1, 500)); }
     /// The user's own name for the app, shown everywhere in it.
     public string AppName { get => appName; set => Set(ref appName, value.Trim() is { Length: > 0 } n ? n[..Math.Min(n.Length, 30)] : DefaultName); }
     public BarAnchor BarAnchor { get => barAnchor; set => Set(ref barAnchor, value); }
@@ -192,7 +198,7 @@ public sealed partial class GlideSettings
     public AgentSettings AgentSettings => new()
     {
         Model = model, Effort = effort, MaxStepsPerTask = maxStepsPerTask, ScreenshotPolicy = screenshotPolicy,
-        CustomInstructions = customInstructions, ClaudePath = claudePath, InstantCommands = instantCommands,
+        CustomInstructions = customInstructions, ClaudePath = claudePath, InstantCommands = instantCommands, ExplainSteps = explainSteps,
     };
 
     // ---- Providers
@@ -244,11 +250,11 @@ public sealed partial class GlideSettings
     public HttpModelConfig? ApiModelConfig(string modelId, string apiKey, Uri? baseUrlOverride = null)
     {
         if (ModelChoice.ApiPreset(modelId) is not { } preset) return null;
-        var config = preset.MakeConfig(ModelChoice.ApiModel(modelId), apiKey, SystemPrompt.Build(customInstructions),
+        var config = preset.MakeConfig(ModelChoice.ApiModel(modelId), apiKey, SystemPrompt.Build(customInstructions, explainSteps),
             baseUrlOverride ?? CustomBaseUrl(preset));
         // The example exchange keeps models in the command format.
         config.ExampleUser = SystemPrompt.ExampleUser;
-        config.ExampleReply = SystemPrompt.ExampleReply;
+        config.ExampleReply = SystemPrompt.ExampleReplyFor(explainSteps);
         if (ImageMode(preset) is var mode and not ProviderImageMode.Automatic) config.SendsImages = mode == ProviderImageMode.Always;
         return config;
     }
@@ -412,6 +418,8 @@ public sealed partial class GlideSettings
         hideFromScreenCapture = Value("hideFromScreenCapture", hideFromScreenCapture);
         hasCompletedSetup = Value("hasCompletedSetup", hasCompletedSetup);
         barAnchor = Choice("barAnchor", barAnchor);
+        explainSteps = Value("explainSteps", explainSteps);
+        if (Value("savedTasks", 0) is > 0 and <= 500 and var kept) savedTasks = kept;
         if (Value("appName", "").Trim() is { Length: > 0 and <= 30 } name) appName = name;
         Map("providerBaseURLs", baseUrls);
         Map("providerImageModes", imageModes);
@@ -430,7 +438,7 @@ public sealed partial class GlideSettings
             ["afterCommand"] = afterCommand.ToString(), ["voiceIsolation"] = voiceIsolation, ["automaticVolume"] = automaticVolume,
             ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
-            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName,
+            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName, ["explainSteps"] = explainSteps, ["savedTasks"] = savedTasks,
             ["providerBaseURLs"] = Object(baseUrls), ["providerImageModes"] = Object(imageModes), ["providerModels"] = Object(providerModels),
         };
         AtomicFile.Write(path, json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
