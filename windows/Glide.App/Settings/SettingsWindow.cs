@@ -151,6 +151,7 @@ public sealed class SettingsWindow : Window
             ShowProvider();
         });
         Row(body, "Provider", providerBox);
+        (provider.Parent as Panel)?.Children.Remove(provider); // still in the old page when the window is rebuilt
         body.Children.Add(provider);
         ShowProvider();
     }
@@ -683,10 +684,39 @@ public sealed class SettingsWindow : Window
         grid.ColumnDefinitions.Add(new() { Width = new(170) });
         grid.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         if (label.Length > 0)
-            grid.Children.Add(new TextBlock { Text = Brand.T(label), TextWrapping = TextWrapping.Wrap, Margin = new(0, 7, 12, 0) });
+        {
+            var name = new TextBlock { Text = Brand.T(label), TextWrapping = TextWrapping.Wrap, Margin = new(0, 7, 12, 0) };
+            Explain(name, label, control as FrameworkElement);
+            grid.Children.Add(name);
+        }
         Grid.SetColumn(control, 1);
         grid.Children.Add(control);
         parent.Children.Add(grid);
+    }
+
+    /// Adds an ⓘ to a setting's name and explains the setting when hovering over it, or when Tab moves to its control.
+    private static void Explain(TextBlock name, string setting, FrameworkElement? control)
+    {
+        if (!SettingHelp.Texts.TryGetValue(setting, out string? text)) { Log.Info("settings", "Unexplained setting: " + setting); return; }
+        text = Brand.T(text);
+        name.Inlines.Add(new Run("\u00A0\uE946") { FontFamily = Theme.Icons, FontSize = 11.5, Foreground = Theme.Muted });
+        name.Background = System.Windows.Media.Brushes.Transparent; // the whole name reacts, not only its letters
+        if (control is not CheckBox) name.HorizontalAlignment = HorizontalAlignment.Left;
+        var tip = new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 340, FontSize = 13 }, Padding = new(12, 9, 12, 10), PlacementTarget = name, Placement = PlacementMode.Bottom, VerticalOffset = 4 };
+        name.ToolTip = tip;
+        ToolTipService.SetInitialShowDelay(name, 250);
+        ToolTipService.SetShowDuration(name, 60_000);
+        AutomationProperties.SetHelpText(name, text);
+        if (control is null) return;
+        var target = control as Control ?? Descendants(control).OfType<Control>().FirstOrDefault();
+        if (target is not null) AutomationProperties.SetHelpText(target, text);
+
+        var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        delay.Tick += (_, _) => { delay.Stop(); tip.IsOpen = control.IsKeyboardFocusWithin; };
+        control.GotKeyboardFocus += (_, _) => { if (Keyboard.IsKeyDown(Key.Tab)) delay.Start(); };
+        control.LostKeyboardFocus += (_, _) => { delay.Stop(); tip.IsOpen = false; };
+        control.PreviewKeyDown += (_, e) => { if (e.Key != Key.Tab) { delay.Stop(); tip.IsOpen = false; } };
+        control.Unloaded += (_, _) => { delay.Stop(); tip.IsOpen = false; };
     }
 
     private static StackPanel Stack(params UIElement[] children)
@@ -724,8 +754,9 @@ public sealed class SettingsWindow : Window
 
     private static CheckBox Check(string text, bool on, Action<bool> changed)
     {
-        text = Brand.T(text);
-        var box = Named(new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = on }, text);
+        var name = new TextBlock { Text = Brand.T(text), TextWrapping = TextWrapping.Wrap };
+        var box = Named(new CheckBox { Content = name, IsChecked = on }, name.Text);
+        Explain(name, text, box);
         box.Click += (_, _) => changed(box.IsChecked == true);
         return box;
     }

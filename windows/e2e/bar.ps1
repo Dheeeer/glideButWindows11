@@ -50,9 +50,19 @@ $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetVal
 Expect "renaming applies right away" (($null -ne (Find "Ask Friday")) -and ($null -ne (Find "Welcome to Friday")))
 (Find "Create desktop shortcut").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2; Shot "ui-0renamed"
 Expect "the desktop shortcut has the name" (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Friday.lnk")
+$name = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst("Descendants", (New-Object System.Windows.Automation.AndCondition(
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Voice isolation")),
+  (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)))))
+Expect "a setting carries its explanation" ($name.Current.HelpText -like "Removes background noise*")
+$name.SetFocus(); Start-Sleep 1
+$r = $name.Current.BoundingRectangle
+[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($r.X + 60)), ([int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 300
+[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ([int]($r.X + 64)), ([int]($r.Y + $r.Height / 2)); Start-Sleep 2; Shot "ui-0explained"
+Expect "hovering over a name explains the setting" ($null -ne (Find $name.Current.HelpText))
+[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point 5, 300; Start-Sleep 1
+[System.Windows.Forms.SendKeys]::SendWait("{TAB}"); Start-Sleep 2; Shot "ui-0tab"
 $button = Find "Change typing shortcut"
 Expect "the shortcut button is in Settings" ($null -ne $button)
-$button.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() 2>$null
 $button.SetFocus(); Start-Sleep -Milliseconds 500
 $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500
 [Keys]::Press(0x11, 0x12, 0x4A); Start-Sleep 1; Shot "ui-0taken"
@@ -108,6 +118,7 @@ Expect "Glide is still running" (-not $app.HasExited)
 Stop-Process $app, $server -Force -ErrorAction SilentlyContinue
 Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
 Get-Content "$env:LOCALAPPDATA\Wlide\wlide.log" -ErrorAction SilentlyContinue
+Expect "no errors in the log" (-not (Select-String -Path "$env:LOCALAPPDATA\Wlide\wlide.log" -Pattern "Unhandled|Unexplained" -Quiet))
 
 # The thought process of those tasks, saved and shown.
 $files = Get-ChildItem "$env:LOCALAPPDATA\Wlide\Thoughts\*.json"
