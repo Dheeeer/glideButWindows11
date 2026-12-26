@@ -199,7 +199,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         {
             while (IsWaiting && current == from && heardNext.TryDequeue(out var next))
             {
-                string text = await Transcribe(next, options().WakePhrases);
+                string text = await Transcribe(next, WakePhrases.Hint(options().WakePhrases));
                 if (!IsWaiting || current != from) return;
                 if (WakePhrases.CommandAfter(text, options().WakePhrases) is not { } command) continue;
                 IsWaiting = false;
@@ -278,8 +278,8 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     public IDisposable Test(Action<bool, double> heard)
         => new CleanMicrophone(() => options().Isolate, () => options().Boost, (_, speech, level) => ui.BeginInvoke(() => heard(speech, level)));
 
-    /// `expect`: phrases that are likely, which helps the model with made-up names.
-    private async Task<string> Transcribe(short[] speech, IReadOnlyList<string>? expect = null)
+    /// `expect`: words that are likely, which helps the model with made-up names.
+    private async Task<string> Transcribe(short[] speech, string expect = "")
     {
         if (server is null || server.HasExited || serverModel != ModelName) await StartServer();
         using var form = new MultipartFormDataContent
@@ -287,7 +287,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             { new ByteArrayContent(Wav(speech)), "file", "speech.wav" }, { new StringContent("json"), "response_format" }, { new StringContent("0"), "temperature" },
             { new StringContent(options().Language is { Length: > 0 } l ? l.Split('-')[0].ToLowerInvariant() : "auto"), "language" },
         };
-        if (expect is not null) form.Add(new StringContent(string.Join(". ", expect) + "."), "prompt");
+        if (expect.Length > 0) form.Add(new StringContent(expect + "."), "prompt");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var r = await Http.PostAsync(endpoint, form, timeout.Token);
         r.EnsureSuccessStatusCode();
@@ -424,11 +424,8 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             cut.Add(samples, speech);
             if (cut.TakeFinished() is not { } finished) continue;
             if (!wake) { parts.Add(await v.Transcribe(finished)); continue; }
-            foreach (var hint in new IReadOnlyList<string>?[] { null, ["Wlide"], WakePhrases.Defaults })
-            {
-                string text = await v.Transcribe(finished, hint);
-                parts.Add(WakePhrases.CommandAfter(text, WakePhrases.Defaults) is { } command ? $"{text} => WAKES <{command}>" : $"{text} => ignored");
-            }
+            string text = await v.Transcribe(finished, WakePhrases.Hint(WakePhrases.Defaults));
+            parts.Add(WakePhrases.CommandAfter(text, WakePhrases.Defaults) is { } command ? $"{text} => WAKES <{command}>" : $"{text} => ignored");
         }
         return (denoiser is null ? "(no noise removal) " : "") + string.Join(" | ", parts);
     }

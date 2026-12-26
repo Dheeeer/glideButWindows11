@@ -15,7 +15,7 @@ public sealed class WakePhrasesTests
     [Test] public void OtherTalkDoesNot()
     {
         foreach (string t in new[] { "", "Hey, wait.", "Hey, what are you doing?", "Hey, like, I don't know.", "Okay, let's go.", "Okay, what's next?", "Hey, look at that", "Wlide", "the glide path", "Hey you.", "Okay, right.",
-            "Hey, will you come?", "Hey, while you're up", "They glide over the ice.", "Okay, I'll do it with you.", "Hey Mike", "Hey Claude, open Edge.", "Hey Siri" })
+            "Hey, will you come?", "Hey, while you're up", "They glide over the ice.", "Okay, I'll do it with you.", "Hey Mike", "Okay, well I'd say yes.", "Hey, well, I’d go", "Hey Claude, open Edge.", "Hey Siri" })
             Check.Equal<string?>(null, After(t), t);
     }
 
@@ -25,6 +25,13 @@ public sealed class WakePhrasesTests
         Check.Equal("Write \"hi, Sam\" to Sam.", After("Okay, Glide. Write \"hi, Sam\" to Sam."));
         Check.Equal("open the mail", After("I told him that already. Hey Wilde, open the mail"));
         Check.Equal("tell me about Hey Wlide", After("Hey Wlide, tell me about Hey Wlide"));
+    }
+
+    [Test] public void OnlyUnusualWordsAreHinted()
+    {
+        Check.Equal("Wlide", WakePhrases.Hint(WakePhrases.Defaults));
+        Check.Equal("Computer, Bob", WakePhrases.Hint(["Computer", "Hey, Bob!"]));
+        Check.Equal("", WakePhrases.Hint(["Hey"]));
     }
 
     [Test] public void OwnPhrases()

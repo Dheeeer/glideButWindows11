@@ -10,11 +10,18 @@ public static class WakePhrases
     public static readonly IReadOnlyList<string> Defaults = ["Hey Wlide", "Okay Wlide"];
     public const int Max = 10, MaxLength = 40;
 
+    /// What to tell the speech model to expect: only the unusual words. Given whole phrases it starts to hear them in
+    /// "Hey wait", or leaves them out as already said.
+    public static string Hint(IEnumerable<string> phrases)
+        => string.Join(", ", phrases.SelectMany(p => p.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Select(w => w.Trim(',', '.', '!', '?'))
+            .Where(w => w.Length > 0 && w.ToLowerInvariant() is not ("hey" or "hi" or "hello" or "ok" or "okay" or "yo")).Distinct(StringComparer.OrdinalIgnoreCase));
+
     /// What was said after the phrase ("" when nothing was), or null when no phrase was said. Words before it are dropped.
     public static string? CommandAfter(string text, IEnumerable<string> phrases)
     {
         var words = Regex.Matches(text, @"[\p{L}\p{M}\p{N}]+(?:['’][\p{L}]+)*").ToList();
-        var sounds = words.Select(w => Sound(w.Value)).ToList();
+        // "Okay, well I'd say" isn't a name heard as two words, so short forms never join (a space can't match).
+        var sounds = words.Select(w => (w.Value.Contains('\'') || w.Value.Contains('’') ? " " : "") + Sound(w.Value)).ToList();
         int? end = null;
         foreach (string phrase in phrases)
         {
@@ -31,8 +38,8 @@ public static class WakePhrases
     private static int? Match(List<string> said, int at, List<string> wanted, int next)
     {
         if (next == wanted.Count) return at;
-        if (at < said.Count && Alike(said[at], wanted[next]) && Match(said, at + 1, wanted, next + 1) is { } one) return one;
-        return at + 1 < said.Count && wanted[next].Length > 3 && Alike(said[at] + said[at + 1], wanted[next]) ? Match(said, at + 2, wanted, next + 1) : null;
+        if (at < said.Count && Alike(said[at].TrimStart(), wanted[next]) && Match(said, at + 1, wanted, next + 1) is { } one) return one;
+        return at + 1 < said.Count && wanted[next].Length > 3 && !(said[at] + said[at + 1]).Contains(' ') && Alike(said[at] + said[at + 1], wanted[next]) ? Match(said, at + 2, wanted, next + 1) : null;
     }
 
     private static bool Alike(string said, string wanted)

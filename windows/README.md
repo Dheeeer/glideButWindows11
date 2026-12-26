@@ -28,6 +28,9 @@ After that, Wlide looks for a newer version each time it starts and offers to in
 - Ask "where do I…" and it draws on the screen instead of clicking.
 - **Open thought process**, in the bar, shows what it looked at, why, and every action, for this task and earlier ones.
 - The microphone turns off after your first command, or after 12 seconds of silence. Settings can keep it on, remove background noise and turn up a faint voice.
+- Turn on **Listen for wake phrases** in Settings to start by saying "Hey Wlide" or "Okay Wlide", or phrases of your own.
+- After you click yes or no there is a short countdown, so your hand can leave the mouse. You can also set keys for yes and no.
+- In the AI menu, the crossed-out eye hides a company you don't use.
 - Hover over a setting's name to read what it does. You can also give the app your own name and icon.
 
 ## Limits
@@ -38,12 +41,15 @@ After that, Wlide looks for a newer version each time it starts and offers to in
 - In games it can hold keys (to walk, say), but it can't hold a mouse button, turn the view smoothly or react quickly.
 - Voice shows your words after each pause, not while you speak. The first use downloads a speech model (142 MB); your audio stays on the PC.
 - Voice isolation removes noise, not other people's voices.
+- Wake phrases are matched by sound, so a similar one can wake it by mistake. Esc turns the microphone off again.
 
 ## Privacy
 
 What a step sends goes straight to the provider you picked: your instruction, the names and values of the controls in the front window, the names of running apps, and sometimes a screenshot. Password fields are never read. API keys are kept in Windows Credential Manager.
 
 In `%LOCALAPPDATA%\Wlide` are the settings, a small log (without keys, typed text or screen contents), and the saved thought processes. Those contain your requests and the text it typed, but no screenshots and nothing typed into password fields; delete them with **Delete all** in their window.
+
+With wake phrases on, the microphone stays on. What it hears is turned into text on the PC, compared with your phrases, and forgotten; it is never saved, logged or sent. Only what you say after a phrase goes to the AI, as text.
 
 The update check asks GitHub for this repository's newest release and sends nothing about you.
 

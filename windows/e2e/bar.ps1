@@ -175,10 +175,11 @@ function Heard($file, $more) {
   (Get-Content -Raw "$Out\voice.txt").Trim()
 }
 $n = 0
-foreach ($c in @("Hey Wlide", "Hey wuh lide", "Hey woo lide", "Hey, w lide", "Okay wuh lide", "Hey wuh lide, open the calculator", "Okay wuh lide, what time is it", "Hey glide, open the calculator", "Hey wide", "Hey lide",
-                 "Hey, what are you doing today?", "Okay, let us go to the store now", "Hey wait, I like that one", "Hey, why not", "Okay, why did he do that", "Hey, will you be there", "Okay, wild idea")) {
-  $f = "$Out\say$((++$n)).wav"; Say-File $c $f
-  Write-Host "SAID '$c' $(Heard $f '')"
+foreach ($c in @(@("Hey wuh lide", "WAKES <>"), @("Hey woo lide", "WAKES <>"), @("Okay glide", "WAKES <>"), @("Hey wuh lide, open the calculator", "WAKES <open the calculator"), @("Okay wuh lide, what time is it", "WAKES <what time is it"),
+                 @("Hey, what are you doing today?", ""), @("Okay, let us go to the store now", ""), @("Hey wait, I like that one", ""), @("Hey, why not", ""), @("Okay, why did he do that", ""), @("Hey, will you be there", ""), @("Okay, well I''d say yes to that", ""), @("Hey, white is a nice color", ""))) {
+  $f = "$Out\say$((++$n)).wav"; Say-File $c[0] $f
+  $text = Heard $f ""; Write-Host "SAID '$($c[0])' $text"
+  if ($c[1]) { Expect "wakes: $($c[0])" ($text -match [regex]::Escape($c[1])) } else { Expect "doesn't wake: $($c[0])" ($text -match "TEXT \w" -and $text -notmatch "WAKES") }
 }
 $text = Heard "$Out\jfk.wav" ""; Write-Host "speech: $text"; Expect "other speech doesn't wake it" ($text -notmatch "WAKES")
 $text = Heard "$Out\jfk.wav" "--volume 0 --hiss 60"; Write-Host "noise: $text"; Expect "noise doesn't wake it" ($text -notmatch "WAKES")
