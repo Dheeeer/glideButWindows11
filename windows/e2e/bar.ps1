@@ -94,7 +94,13 @@ Stop-Process $app, $server -Force -ErrorAction SilentlyContinue
 Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
 Get-Content "$env:LOCALAPPDATA\Glide\glide.log" -ErrorAction SilentlyContinue
 
-$p = Start-Process $Glide -ArgumentList "--transcribe `"$Out\jfk.wav`"" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
-$text = Get-Content -Raw "$Out\voice.txt"; Write-Host $text
-Expect "speech becomes text" (($text -replace "[^a-zA-Z ]", "" -replace "\s+", " ") -match "ask not what your country can do for you")
+# Speech at full volume, then faint and with noise, as from a microphone far away.
+foreach ($c in @(@("normal", ""), @("faint", "--volume 0.01"), @("faint in noise", "--volume 0.02 --hiss 15"), @("no isolation", "--volume 0.01 --no-isolation"))) {
+  $p = Start-Process $Glide -ArgumentList "--transcribe `"$Out\jfk.wav`" $($c[1])" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
+  $text = Get-Content -Raw "$Out\voice.txt"; Write-Host "$($c[0]): $text"
+  Expect "speech becomes text: $($c[0])" (($text -replace "[^a-zA-Z ]", "" -replace "\s+", " ") -match "what your country can do for you" -and $text -notmatch "no noise removal")
+}
+$p = Start-Process $Glide -ArgumentList "--transcribe `"$Out\jfk.wav`" --volume 0 --hiss 60" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
+$text = Get-Content -Raw "$Out\voice.txt"; Write-Host "noise only: $text"
+Expect "noise alone gives no text" ($text.Trim() -eq "TEXT")
 exit $failed

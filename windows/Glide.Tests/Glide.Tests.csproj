@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
   <ItemGroup><ProjectReference Include="../Glide.Core/Glide.Core.csproj" /></ItemGroup>
-  <ItemGroup><Compile Include="../Glide.App/Settings/GlideSettings.cs" Link="Settings/GlideSettings.cs" /><Compile Include="../Glide.App/Settings/Shortcut.cs" Link="Settings/Shortcut.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Glide.App/Settings/GlideSettings.cs" Link="Settings/GlideSettings.cs" /><Compile Include="../Glide.App/Settings/Shortcut.cs" Link="Settings/Shortcut.cs" /><Compile Include="../Glide.App/Voice/AudioChain.cs" Link="Voice/AudioChain.cs" /></ItemGroup>
   <ItemGroup><None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

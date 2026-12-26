@@ -33,18 +33,18 @@ public sealed class SettingsWindow : Window
     private string shownModel = "";
     private int generation;
 
-    public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null) : this(settings, keys, voiceStatus, false) { }
+    public SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null) : this(settings, keys, voiceStatus, microphoneTest, false) { }
 
     /// Shows the first-run window: the settings with a short introduction on top.
-    public static SettingsWindow ShowSetup(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null)
+    public static SettingsWindow ShowSetup(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus = null, Func<Action<bool, double>, IDisposable>? microphoneTest = null)
     {
-        var window = new SettingsWindow(settings, keys, voiceStatus, true);
+        var window = new SettingsWindow(settings, keys, voiceStatus, microphoneTest, true);
         window.Show();
         window.Activate();
         return window;
     }
 
-    private SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus, bool setup)
+    private SettingsWindow(GlideSettings settings, SecretStore keys, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest, bool setup)
     {
         (this.settings, this.keys) = (settings, keys);
 #pragma warning disable WPF0001
@@ -63,7 +63,7 @@ public sealed class SettingsWindow : Window
         if (setup) body.Children.Add(Intro());
         BuildProvider(body);
         BuildBehaviour(body);
-        BuildVoice(body, voiceStatus);
+        BuildVoice(body, voiceStatus, microphoneTest);
         BuildApp(body);
 
         var done = Button("Done", "Done", Close);
@@ -436,17 +436,21 @@ public sealed class SettingsWindow : Window
             Note("Added to every task. For example: prefer keyboard shortcuts; my browser is Edge.")));
     }
 
-    private void BuildVoice(Panel body, Func<string>? voiceStatus)
+    private void BuildVoice(Panel body, Func<string>? voiceStatus, Func<Action<bool, double>, IDisposable>? microphoneTest)
     {
         body.Children.Add(Header("Voice"));
         var languages = Languages.ToList();
         var chosen = settings.VoiceLanguage;
         if (languages.All(l => l.Id != chosen)) languages.Add((chosen, chosen));
         Row(body, "Language", Combo("Language", languages, chosen, l => settings.VoiceLanguage = l));
-        Row(body, "Send after a pause of", Slide("Send after a pause of", 0.4, 1.5, 0.05, settings.VoiceCommitPause,
+        Row(body, "Send after a pause of", Slide("Send after a pause of", 0.4, 3, 0.1, settings.VoiceCommitPause,
             v => v.ToString("0.00", CultureInfo.CurrentCulture) + " s", v => settings.VoiceCommitPause = Math.Round(v, 2)));
         var models = new[] { ("tiny", "Tiny (fastest)"), ("base", "Base"), ("small", "Small (most accurate)") };
         Row(body, "Voice model", Combo("Voice model", models, settings.VoiceModel, m => settings.VoiceModel = m));
+        Row(body, "After a command", Combo("After a command", new[] { (AfterCommand.StopListening, "Stop listening"), (AfterCommand.KeepListening, "Keep listening") }, settings.AfterCommand, a => settings.AfterCommand = a));
+        Row(body, "", Check("Voice isolation", settings.VoiceIsolation, v => settings.VoiceIsolation = v));
+        Row(body, "", Check("Automatic volume", settings.AutomaticVolume, v => settings.AutomaticVolume = v));
+        if (microphoneTest is not null) Row(body, "Microphone test", MicrophoneTest(microphoneTest));
         Row(body, "", Check("Speak replies", settings.SpeakReplies, v => settings.SpeakReplies = v));
         if (voiceStatus is null) return;
         var status = Note(voiceStatus());
@@ -457,6 +461,43 @@ public sealed class SettingsWindow : Window
         timer.Tick += (_, _) => status.Text = voiceStatus();
         timer.Start();
         Closed += (_, _) => timer.Stop();
+    }
+
+    /// A meter that shows whether the microphone hears you, with the settings above applied live.
+    private UIElement MicrophoneTest(Func<Action<bool, double>, IDisposable> open)
+    {
+        var meter = Named(new ProgressBar { Maximum = 1, Height = 6, Margin = new(0, 8, 0, 4), Visibility = Visibility.Collapsed }, "Microphone level");
+        var status = Note("Say something and see whether it is heard. Nothing is recorded or sent.");
+        IDisposable? running = null;
+        Button button = null!;
+        long spoke = 0;
+        void Stop()
+        {
+            running?.Dispose();
+            running = null;
+            button.Content = "Test microphone";
+            meter.Visibility = Visibility.Collapsed;
+        }
+        button = Button("Test microphone", "Test microphone", () =>
+        {
+            if (running is not null) { Stop(); status.Text = ""; return; }
+            try
+            {
+                running = open((speech, level) =>
+                {
+                    if (running is null) return;
+                    meter.Value = Math.Max(level, meter.Value * 0.8);
+                    if (speech) spoke = Environment.TickCount64;
+                    status.Text = spoke > 0 && Environment.TickCount64 - spoke < 700 ? "Hearing you" : "Listening. Say something…";
+                });
+                spoke = 0;
+                button.Content = "Stop test";
+                meter.Visibility = Visibility.Visible;
+            }
+            catch (InvalidOperationException e) { status.Text = e.Message; }
+        });
+        Closed += (_, _) => Stop();
+        return Stack(button, meter, status);
     }
 
     private void BuildApp(Panel body)

@@ -13,13 +13,13 @@ using Glide.Core;
 namespace Glide.App.Voice;
 
 /// Language "" = detect it. Model: tiny, base or small.
-internal sealed record VoiceOptions(string Language, double PauseSeconds, string Model);
+internal sealed record VoiceOptions(string Language, double PauseSeconds, string Model, bool StopAfterCommand = true, bool Isolate = true, bool Boost = true);
 
 /// Turns speech into text on this PC with whisper.cpp. The program ships next to Glide.exe; its speech model is
 /// downloaded once. Audio stays in memory and only ever goes to that local process.
 internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
 {
-    private const int Rate = 16_000, MaxSeconds = 28, SilenceLimit = 12, PreRoll = Rate * 3 / 10;
+    private const int Rate = Segmenter.Rate, SilenceLimit = 12;
 
     // SHA-1 of the official files, from whisper.cpp's models/README.md.
     private static readonly Dictionary<string, (string Sha1, int Megabytes)> Models = new()
@@ -33,7 +33,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly Dispatcher ui = Dispatcher.CurrentDispatcher;
-    private Microphone? microphone;
+    private CleanMicrophone? microphone;
     private Process? server;
     private string serverModel = "", endpoint = "";
     private Task<bool>? preparing;
@@ -45,25 +45,16 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
     public Action<string>? OnUtterance { get; set; }
     public Action<string?>? OnPartial { get; set; }
     public Action<double>? OnLevel { get; set; }
-    public Action? OnSilence { get; set; }
+    public Action? OnStopped { get; set; }
     public Action<string>? OnError { get; set; }
 
     public async Task Start()
     {
         if (IsListening) return;
-        if (!File.Exists(ServerExe)) throw new InvalidOperationException("Voice isn't included in this build of Glide. Download the full release, or type instead.");
+        if (!File.Exists(ServerExe)) throw new InvalidOperationException("Voice isn't included in this build. Download the full release, or type instead.");
         // The microphone opens right away, so nothing you say while the model loads is lost.
         int mine = ++session;
-        var segmenter = new Segmenter(() => options().PauseSeconds);
-        microphone = new Microphone(samples => ui.BeginInvoke(() =>
-        {
-            if (mine != session || !IsListening) return;
-            OnLevel?.Invoke(segmenter.Add(samples));
-            if (segmenter.TakeFinished() is { } speech) Send(speech, mine);
-            else if (Status != "Ready") segmenter.ForgetSilence(); // waiting for the voice model isn't silence
-            else if (segmenter.SilentSeconds > SilenceLimit) OnSilence?.Invoke();
-        }));
-        current = segmenter;
+        Listen(mine, new Segmenter(() => options().PauseSeconds));
         bool ready = await (preparing ??= Prepare());
         if (!ready)
         {
@@ -74,6 +65,25 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         if (mine == session && IsListening) OnPartial?.Invoke(null);
     }
 
+    private void Listen(int mine, Segmenter segmenter)
+    {
+        current = segmenter;
+        microphone = new CleanMicrophone(() => options().Isolate, () => options().Boost, (samples, speech, level) => ui.BeginInvoke(() =>
+        {
+            if (mine != session || current != segmenter) return;
+            OnLevel?.Invoke(level);
+            segmenter.Add(samples, speech);
+            if (segmenter.TakeFinished() is { } finished)
+            {
+                bool stop = options().StopAfterCommand;
+                if (stop) Close(); // The command is complete: whatever is said from here on isn't for us.
+                Send(finished, mine, stop ? segmenter : null);
+            }
+            else if (Status != "Ready") segmenter.ForgetSilence(); // waiting for the voice model isn't silence
+            else if (segmenter.SilentSeconds > SilenceLimit) StopAndCommit();
+        }));
+    }
+
     private Segmenter? current;
 
     public void StopAndCommit()
@@ -81,7 +91,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         var rest = current?.TakeRest();
         int mine = session;
         Close();
-        if (rest is not null) Send(rest, mine);
+        if (rest is not null) Send(rest, mine, null); else if (sending.IsCompleted) OnStopped?.Invoke();
     }
 
     private void Close()
@@ -92,8 +102,9 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         OnLevel?.Invoke(0);
     }
 
-    /// Utterances are transcribed and delivered in the order they were spoken.
-    private void Send(short[] speech, int mine)
+    /// Utterances are transcribed and delivered in the order they were spoken. `reopen`: the microphone was turned off
+    /// because a command seemed complete; when it turns out to be only noise, listening goes on.
+    private void Send(short[] speech, int mine, Segmenter? reopen)
     {
         var before = sending;
         sending = Work();
@@ -102,11 +113,13 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             await before;
             try
             {
-                if (IsListening) OnPartial?.Invoke("Transcribing…");
+                if (mine == session) OnPartial?.Invoke("Transcribing…");
                 if (!await (preparing ??= Prepare())) { preparing = null; throw new InvalidOperationException(Status); }
                 string text = await Transcribe(speech);
-                if (IsListening && mine == session) OnPartial?.Invoke(null);
+                if (mine == session) OnPartial?.Invoke(null);
                 if (text.Length > 0) OnUtterance?.Invoke(text);
+                else if (reopen is not null && mine == session && !IsListening) Listen(mine, reopen);
+                if (mine == session && !IsListening) OnStopped?.Invoke();
             }
             catch (Exception e)
             {
@@ -116,6 +129,10 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             }
         }
     }
+
+    /// Opens the microphone only to show what it hears (the test in Settings). Dispose to stop.
+    public IDisposable Test(Action<bool, double> heard)
+        => new CleanMicrophone(() => options().Isolate, () => options().Boost, (_, speech, level) => ui.BeginInvoke(() => heard(speech, level)));
 
     private async Task<string> Transcribe(short[] speech)
     {
@@ -236,69 +253,48 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
 
     public void Dispose() { Close(); StopServer(); }
 
-    /// For testing without a microphone: the recording goes through the same segmenter and server.
-    public static async Task<string> TranscribeFile(string path)
+    /// For testing without a microphone: a 16 kHz recording goes through the same steps as live sound. `volume` makes it
+    /// fainter and `hiss` adds noise (RMS, 16-bit range).
+    public static async Task<string> TranscribeFile(string path, double volume, double hiss, bool isolate)
     {
         using var v = new WhisperVoice(() => new VoiceOptions("", 0.7, "base"));
         if (!await v.Prepare()) throw new InvalidOperationException(v.Status);
-        var samples = MemoryMarshal.Cast<byte, short>(File.ReadAllBytes(path).AsSpan(44)).ToArray();
+        var s = MemoryMarshal.Cast<byte, short>(File.ReadAllBytes(path).AsSpan(44)).ToArray();
+        var random = new Random(1);
+        double Noise() => hiss * Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+        var live = new List<short>();
+        void Quiet(int samples) { for (int i = 0; i < samples; i++) live.Add((short)Math.Round(Noise())); }
+        Quiet(48_000);
+        for (int i = 0; i + 1 < s.Length; i++)
+            for (int k = 0; k < 3; k++) live.Add((short)Math.Clamp(Math.Round((s[i] + (s[i + 1] - s[i]) * k / 3.0) * volume + Noise()), short.MinValue, short.MaxValue));
+        Quiet(96_000);
+        using var denoiser = RnNoise.TryCreate();
+        var chain = new AudioChain(denoiser, () => isolate, () => true);
         var cut = new Segmenter(() => 0.7);
         var parts = new List<string>();
-        foreach (short[] piece in samples.Concat(new short[Rate]).Chunk(Rate / 20))
+        foreach (short[] piece in live.Chunk(2400))
         {
-            cut.Add(piece);
-            if (cut.TakeFinished() is { } speech) parts.Add(await v.Transcribe(speech));
+            var (samples, speech, _) = chain.Process(piece);
+            cut.Add(samples, speech);
+            if (cut.TakeFinished() is { } finished) parts.Add(await v.Transcribe(finished));
         }
-        return string.Join(" | ", parts);
+        return (denoiser is null ? "(no noise removal) " : "") + string.Join(" | ", parts);
     }
 
-    /// Splits the microphone's audio into utterances at pauses, with a loudness threshold that follows the room's noise.
-    internal sealed class Segmenter(Func<double> pauseSeconds)
+    /// The microphone with the sound already processed.
+    private sealed class CleanMicrophone : IDisposable
     {
-        private readonly List<short> audio = [];
-        private double noise = 0.004;
-        private int speechStart = -1, lastSpeech, loud;
-        private short[]? finished;
-        private long silent;
-        public double SilentSeconds => (double)silent / Rate;
-        public void ForgetSilence() => silent = 0;
-
-        /// Returns the level for the meter, 0 to 1.
-        public double Add(short[] samples)
+        private readonly Microphone microphone;
+        public CleanMicrophone(Func<bool> isolate, Func<bool> boost, Action<short[], bool, double> samples)
         {
-            double sum = 0;
-            foreach (short s in samples) sum += (double)s * s;
-            double rms = Math.Sqrt(sum / Math.Max(1, samples.Length)) / 32768;
-            audio.AddRange(samples);
-            silent += samples.Length;
-            bool speech = rms > Math.Max(0.010, noise * 3);
-            if (!speech) noise = Math.Clamp(noise * 0.95 + rms * 0.05, 0.0005, 0.03);
-            if (speech)
-            {
-                loud++;
-                silent = 0;
-                if (speechStart < 0) speechStart = Math.Max(0, audio.Count - samples.Length - PreRoll);
-                lastSpeech = audio.Count;
-            }
-            else if (speechStart < 0 && audio.Count > PreRoll * 2) audio.RemoveRange(0, audio.Count - PreRoll);
-            if (speechStart >= 0 && (audio.Count - lastSpeech > pauseSeconds() * Rate || audio.Count - speechStart > MaxSeconds * Rate)) finished = Cut();
-            return Math.Clamp((rms - noise) * 9, 0, 1);
+            var denoiser = RnNoise.TryCreate();
+            var chain = new AudioChain(denoiser, isolate, boost);
+            microphone = new Microphone(piece => { var (s, speech, level) = chain.Process(piece); samples(s, speech, level); }, () => denoiser?.Dispose());
         }
-
-        private short[]? Cut()
-        {
-            short[]? r = speechStart >= 0 && loud >= 3 ? [.. audio.GetRange(speechStart, Math.Min(audio.Count, lastSpeech + PreRoll) - speechStart)] : null; // a click isn't speech
-            audio.Clear();
-            speechStart = -1;
-            lastSpeech = loud = 0;
-            return r;
-        }
-
-        public short[]? TakeFinished() { var f = finished; finished = null; return f; }
-        public short[]? TakeRest() => Cut();
+        public void Dispose() => microphone.Dispose();
     }
 
-    /// 16 kHz mono from the default microphone, in 50 ms pieces (waveIn).
+    /// 48 kHz mono from the default microphone, in 50 ms pieces (waveIn).
     private sealed class Microphone : IDisposable
     {
         [StructLayout(LayoutKind.Sequential, Pack = 2)] private struct Format { public short Tag, Channels; public int Rate, BytesPerSecond; public short Align, Bits, Extra; }
@@ -311,12 +307,13 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         [DllImport("winmm.dll")] private static extern int waveInReset(nint h);
         [DllImport("winmm.dll")] private static extern int waveInClose(nint h);
 
-        private const int Buffers = 6, Bytes = Rate / 20 * 2;
+        private const int Rate = 48_000, Buffers = 6, Bytes = Rate / 20 * 2;
         private readonly AutoResetEvent signal = new(false);
         private readonly Thread thread;
         private volatile bool closing;
 
-        public Microphone(Action<short[]> samples)
+        /// samples and closed run on the microphone's own thread.
+        public Microphone(Action<short[]> samples, Action closed)
         {
             var f = new Format { Tag = 1, Channels = 1, Rate = Rate, BytesPerSecond = Rate * 2, Align = 2, Bits = 16 };
             int error = waveInOpen(out nint h, -1, ref f, signal.SafeWaitHandle.DangerousGetHandle(), 0, 0x50000); // CALLBACK_EVENT
@@ -354,6 +351,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
                     Marshal.FreeHGlobal(p);
                 }
                 waveInClose(h);
+                closed();
             }) { IsBackground = true, Name = "Glide microphone" };
             thread.Start();
         }

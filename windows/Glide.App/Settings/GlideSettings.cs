@@ -10,6 +10,9 @@ namespace Glide.App.Settings;
 public enum MouseSpeed { Instant, Fast, Balanced, Deliberate }
 
 /// Global shortcut that shows/hides the Glide panel.
+/// Whether the microphone stays on once a spoken command has been sent.
+public enum AfterCommand { StopListening, KeepListening }
+
 public enum BarAnchor { Left, Center, Right }
 
 /// Whether screenshots go to an API model. Automatic sends them unless the preset lists the model as text-only.
@@ -115,7 +118,10 @@ public sealed partial class GlideSettings
     private MouseSpeed mouseSpeed = MouseSpeed.Fast;
     private ScreenshotPolicy screenshotPolicy = ScreenshotPolicy.Auto;
     private int screenshotWidth = 1280, maxStepsPerTask = 40;
-    private double voiceCommitPause = 0.7;
+    private double voiceCommitPause = DefaultPause;
+    private const double DefaultPause = 1.2;
+    private AfterCommand afterCommand = AfterCommand.StopListening;
+    private bool voiceIsolation = true, automaticVolume = true;
     private bool speakReplies, keepDrawings = true, pauseOnUserInput = true, instantCommands = true, hideFromScreenCapture = true, hasCompletedSetup;
     private Shortcut hotKey = Shortcut.Default;
     private Shortcut? voiceHotKey;
@@ -158,7 +164,12 @@ public sealed partial class GlideSettings
     /// BCP-47 tag for speech recognition; empty = automatic.
     public string VoiceLanguage { get => voiceLanguage; set => Set(ref voiceLanguage, value); }
     /// Seconds of silence after which spoken words are sent.
-    public double VoiceCommitPause { get => voiceCommitPause; set => Set(ref voiceCommitPause, value > 0 ? value : 0.7); }
+    public double VoiceCommitPause { get => voiceCommitPause; set => Set(ref voiceCommitPause, value > 0 ? value : DefaultPause); }
+    public AfterCommand AfterCommand { get => afterCommand; set => Set(ref afterCommand, value); }
+    /// Removes background noise from the microphone.
+    public bool VoiceIsolation { get => voiceIsolation; set => Set(ref voiceIsolation, value); }
+    /// Boosts a faint voice.
+    public bool AutomaticVolume { get => automaticVolume; set => Set(ref automaticVolume, value); }
     /// "tiny", "base" or "small".
     public string VoiceModel { get => voiceModel; set => Set(ref voiceModel, value); }
     public bool SpeakReplies { get => speakReplies; set => Set(ref speakReplies, value); }
@@ -382,6 +393,11 @@ public sealed partial class GlideSettings
         claudePath = Value("claudePath", claudePath);
         voiceLanguage = Value("voiceLanguage", voiceLanguage);
         if (Value("voiceCommitPause", 0.0) is > 0 and var pause) voiceCommitPause = pause;
+        // 0.7 was the default before the microphone stopped after a command; every save wrote it down, chosen or not.
+        if (voiceCommitPause == 0.7 && Value("afterCommand", "").Length == 0) voiceCommitPause = DefaultPause;
+        afterCommand = Choice("afterCommand", afterCommand);
+        voiceIsolation = Value("voiceIsolation", voiceIsolation);
+        automaticVolume = Value("automaticVolume", automaticVolume);
         voiceModel = Value("voiceModel", voiceModel);
         speakReplies = Value("speakReplies", speakReplies);
         hotKey = Shortcut.Parse(Value("hotKey", "")) ?? hotKey;
@@ -406,6 +422,7 @@ public sealed partial class GlideSettings
             ["model"] = model, ["effort"] = effort, ["mouseSpeed"] = mouseSpeed.ToString(), ["screenshotPolicy"] = screenshotPolicy.ToString(),
             ["screenshotWidth"] = screenshotWidth, ["maxStepsPerTask"] = maxStepsPerTask, ["customInstructions"] = customInstructions,
             ["claudePath"] = claudePath, ["voiceLanguage"] = voiceLanguage, ["voiceCommitPause"] = voiceCommitPause, ["voiceModel"] = voiceModel,
+            ["afterCommand"] = afterCommand.ToString(), ["voiceIsolation"] = voiceIsolation, ["automaticVolume"] = automaticVolume,
             ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
             ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(),

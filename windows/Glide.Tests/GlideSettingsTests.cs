@@ -15,7 +15,8 @@ public sealed class GlideSettingsTests : IDisposable
         var s = new GlideSettings(Path_);
         Check.Equal("haiku", s.Model);
         Check.Equal(MouseSpeed.Fast, s.MouseSpeed);
-        Check.Equal(0.7, s.VoiceCommitPause);
+        Check.Equal(1.2, s.VoiceCommitPause);
+        Check.Equal(AfterCommand.StopListening, s.AfterCommand);
         Check.Equal("base", s.VoiceModel);
         Check.True(s.KeepDrawings && s.PauseOnUserInput && s.InstantCommands && s.HideFromScreenCapture && !s.HasCompletedSetup);
         int changes = 0;
@@ -28,7 +29,8 @@ public sealed class GlideSettingsTests : IDisposable
         s.VoiceHotKey = new Shortcut(0, 0x79);
         s.BarAnchor = BarAnchor.Right;
         s.CustomInstructions = "Be \"brief\"\n";
-        s.VoiceCommitPause = 1.2;
+        s.VoiceCommitPause = 0.7;
+        s.AfterCommand = AfterCommand.KeepListening;
         s.ScreenshotWidth = 999;
         s.Model = "ollama/llama";
         s.SetBaseUrl(" box:11434 ", ModelPreset.Ollama);
@@ -39,7 +41,8 @@ public sealed class GlideSettingsTests : IDisposable
         Check.Equal<Shortcut?>(new Shortcut(0, 0x79), t.VoiceHotKey);
         Check.Equal(BarAnchor.Right, t.BarAnchor);
         Check.Equal("Be \"brief\"\n", t.CustomInstructions);
-        Check.Equal(1.2, t.VoiceCommitPause);
+        Check.Equal(0.7, t.VoiceCommitPause);
+        Check.Equal(AfterCommand.KeepListening, t.AfterCommand);
         Check.Equal(1280, t.ScreenshotWidth);
         Check.Equal("box:11434", t.BaseUrlText(ModelPreset.Ollama));
         Check.Equal(ProviderImageMode.Never, t.ImageMode(ModelPreset.Ollama));

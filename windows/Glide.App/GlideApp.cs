@@ -52,7 +52,7 @@ internal sealed class GlideApp : IDisposable
             LocateCli = async s => await ClaudeCli.ResolveAsync(s.ClaudePath) is not null,
             OnPhaseChange = PhaseChanged,
         };
-        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel));
+        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel, settings.AfterCommand == AfterCommand.StopListening, settings.VoiceIsolation, settings.AutomaticVolume));
         activity = new UserActivityMonitor { PauseOnInput = settings.PauseOnUserInput, OnUserTakeover = agent.UserTookOver, OnUserIdle = agent.UserResumed, OnDoubleEscape = StopTask };
         tray = new Tray(settings.HotKey.DisplayName, ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), () => System.Windows.Application.Current.Shutdown());
 
@@ -72,7 +72,7 @@ internal sealed class GlideApp : IDisposable
         voice.OnPartial = bar.SetTranscript;
         voice.OnLevel = bar.SetLevel;
         voice.OnUtterance = t => { bar.SetTranscript(null); Submit(t, InputSource.Voice); };
-        voice.OnSilence = () => { voice.StopAndCommit(); bar.SetListening(false); };
+        voice.OnStopped = () => bar.SetListening(false);
         voice.OnError = VoiceProblem;
 
         settingsDelay.Tick += (_, _) => { settingsDelay.Stop(); ApplySettings(); };
@@ -164,7 +164,6 @@ internal sealed class GlideApp : IDisposable
         if (voice.IsListening)
         {
             voice.StopAndCommit();
-            bar.SetListening(false);
             return;
         }
         speaker.Stop();
@@ -184,7 +183,7 @@ internal sealed class GlideApp : IDisposable
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status);
+            settingsWindow = new SettingsWindow(settings, secrets, () => voice.Status, voice.Test);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
             settingsWindow.Show();
         }
@@ -193,7 +192,7 @@ internal sealed class GlideApp : IDisposable
 
     private void ShowSetup()
     {
-        var w = SettingsWindow.ShowSetup(settings, secrets);
+        var w = SettingsWindow.ShowSetup(settings, secrets, () => voice.Status, voice.Test);
         w.Closed += (_, _) =>
         {
             settings.HasCompletedSetup = true;

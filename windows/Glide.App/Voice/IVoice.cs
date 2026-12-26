@@ -10,9 +10,11 @@ internal interface IVoice : IDisposable
     /// What is going on while you talk ("Listening…", "Getting the voice model… 42%").
     Action<string?>? OnPartial { get; set; }
     Action<double>? OnLevel { get; set; }
-    /// Nobody has spoken for a while: time to turn the microphone off.
-    Action? OnSilence { get; set; }
+    /// The microphone is off and everything said has been delivered.
+    Action? OnStopped { get; set; }
     Action<string>? OnError { get; set; }
+    /// Opens the microphone only to show what it hears: whether it is speech, and how loud. Dispose to stop.
+    IDisposable Test(Action<bool, double> heard);
     Task Start();
     /// Sends what has been said so far and turns the microphone off.
     void StopAndCommit();

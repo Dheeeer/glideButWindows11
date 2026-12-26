@@ -16,6 +16,9 @@ concurrency:
 env:
   # whisper.cpp v1.9.6, pinned by commit: it is built from source here and shipped next to Glide.exe.
   WHISPER_COMMIT: 96ec4d9823e9d0211944172da35f9f29134af990
+  # RNNoise, for voice isolation: its source by commit, its model by SHA-256 (the source's model_version).
+  RNNOISE_COMMIT: 70f1d256acd4b34a572f999a05c87bf00b67730d
+  RNNOISE_MODEL: 0a8755f8e2d834eff6a54714ecc7d75f9932e845df35f8b59bc52a7cfe6e8b37
 
 jobs:
   build:
@@ -51,11 +54,32 @@ jobs:
           cmake --build build --config Release --target whisper-server -j 4
           New-Item -ItemType Directory ../whisper-out | Out-Null
           Copy-Item build/bin/Release/whisper-server.exe, LICENSE ../whisper-out/
+      - name: Cache noise removal
+        id: rnnoise
+        uses: actions/cache@v4
+        with:
+          path: rnnoise-out
+          key: rnnoise-${{ env.RNNOISE_COMMIT }}-1
+      - name: Build noise removal
+        if: steps.rnnoise.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          git init -q rnn; cd rnn
+          git fetch -q --depth 1 https://github.com/xiph/rnnoise $env:RNNOISE_COMMIT
+          git checkout -q FETCH_HEAD
+          Invoke-WebRequest "https://media.xiph.org/rnnoise/models/rnnoise_data-$env:RNNOISE_MODEL.tar.gz" -OutFile model.tar.gz
+          if ((Get-FileHash model.tar.gz -Algorithm SHA256).Hash -ne $env:RNNOISE_MODEL) { throw "the RNNoise model doesn't match its checksum" }
+          tar xf model.tar.gz
+          New-Item -ItemType Directory ../rnnoise-out | Out-Null
+          & "$env:ProgramFiles\LLVM\bin\clang.exe" -O3 -mavx2 -mfma -shared -w -D_USE_MATH_DEFINES "-DRNNOISE_EXPORT=__declspec(dllexport)" -Iinclude -Isrc -o ../rnnoise-out/rnnoise.dll src/denoise.c src/rnn.c src/pitch.c src/kiss_fft.c src/celt_lpc.c src/nnet.c src/nnet_default.c src/parse_lpcnet_weights.c src/rnnoise_data.c src/rnnoise_tables.c
+          if ($LASTEXITCODE) { throw "clang failed" }
+          Copy-Item COPYING ../rnnoise-out/RNNOISE-LICENSE
       - name: Add the voice program
         shell: pwsh
         run: |
           New-Item -ItemType Directory out/Glide/whisper | Out-Null
           Copy-Item whisper-out/* out/Glide/whisper/
+          Copy-Item rnnoise-out/* out/Glide/whisper/
           Copy-Item LICENSE out/Glide/
 
       - name: End-to-end test
