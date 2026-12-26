@@ -262,6 +262,7 @@ public sealed class AgentController : IActionExecutorDelegate
         foreach (var action in actions)
         {
             if (RiskGate.Question(action, screenForGate, null) is { } q) executor.Enqueue(new GlideAction.Confirm(q));
+            if (gen != generation) return;
             executor.Enqueue(action);
         }
         int? scrolled = actions.All(a => a is GlideAction.Scroll) ? (actions[^1] as GlideAction.Scroll)?.Dy : null;
@@ -747,7 +748,11 @@ public sealed class AgentController : IActionExecutorDelegate
         turn.FirstActionMs ??= ElapsedMs(turn.SentAt);
         // When the model left the `confirm` out, or its confirm names something else, ask the user anyway.
         if (RiskGate.RiskQuestionFor(action, screenForGate, turn.OpenedApp) is { } q && !(turn.LastConfirm is { } c && RiskGate.Covers(c, q)))
+        {
+            int gen = generation;
             executor.Enqueue(new GlideAction.Confirm(q.Text));
+            if (gen != generation) return; // Declined already: the action must not follow its own question.
+        }
         if (action is GlideAction.Confirm confirm) turn.LastConfirm = confirm.Question;
         else if (action.TouchesUI)
         {

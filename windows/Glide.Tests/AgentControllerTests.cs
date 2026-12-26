@@ -573,6 +573,18 @@ public sealed class AgentControllerTests : AgentLoopTest
         Check.Equal(0, ui.Errors.Count);
     }
 
+    /// Found on a real desktop: a command declined at its own question was still queued, and ran.
+    [Test] public async Task DeclinedRiskyCommandIsNeverEnqueued()
+    {
+        ui.ConfirmAnswer = false;
+        executor.AskAtOnce = true;
+        controller.Submit("clean up my files please now");
+        await Sent(1);
+        session.Push(new ModelEvent.TextDelta("type \"Remove-Item -Recurse C:\\\\stuff\\n\"\ndone\n"));
+        await Check.Eventually(() => controller.Phase == AgentPhase.Idle);
+        Check.False(executor.Enqueued.Any(a => a is GlideAction.TypeText), string.Join(" | ", executor.Enqueued));
+    }
+
     [Test] public async Task ConfirmApprovedContinues()
     {
         await StartTask("email sam");

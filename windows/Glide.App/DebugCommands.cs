@@ -64,7 +64,7 @@ internal static class DebugCommands
         var settings = new GlideSettings(path) { Model = value("--model") ?? saved.Model, ClaudePath = saved.ClaudePath, MouseSpeed = saved.MouseSpeed };
         if (value("--base-url") is { } url && ModelChoice.ApiPreset(settings.Model) is { } preset) settings.SetBaseUrl(url, preset);
         var perception = new PerceptionEngine(() => settings.ScreenshotWidth);
-        var overlay = new Overlay(() => true);
+        var overlay = new Overlay(() => Environment.GetEnvironmentVariable("GLIDE_VISIBLE") is null);
         var executor = new ActionExecutor(perception, overlay, () => settings.MouseSpeed.GlideSeconds());
         var ui = new ConsoleUI();
         var session = new ModelSessionRouter(settings, new SecretStore());

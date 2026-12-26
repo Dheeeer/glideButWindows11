@@ -140,6 +140,8 @@ internal sealed class MockExecutor : IActionExecuting
     public bool IsPaused { get; set; }
     public readonly List<GlideAction> Enqueued = [], Performed = [];
     public int CancelCount;
+    /// Asks a question inside Enqueue, as an executor that starts at once would.
+    public bool AskAtOnce;
     private readonly Queue<GlideAction> queue = new();
     public List<string> PendingFeedback = [];
     public int? OpenedAppPid { get; set; }
@@ -150,6 +152,7 @@ internal sealed class MockExecutor : IActionExecuting
     public void Enqueue(GlideAction action)
     {
         Enqueued.Add(action);
+        if (AskAtOnce && action is GlideAction.Confirm c) { _ = Delegate!.ExecutorNeedsConfirmation(c.Question); return; }
         if (batchDrop.IsDropping) batchDrop.Drop(action);
         else queue.Enqueue(action);
     }

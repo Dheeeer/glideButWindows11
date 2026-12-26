@@ -31,6 +31,9 @@ internal sealed class TreeReader
             bool dialog = IsDialog(app.Hwnd);
             r.Window(app.Hwnd, dialog ? ElementLayer.Dialog : null);
         }
+        // A focused row's list reports the focus too: keep only the innermost one.
+        int last = r.found.FindLastIndex(f => f.Info.Focused);
+        for (int i = 0; i < last; i++) if (r.found[i].Info.Focused) r.found[i] = r.found[i] with { Info = r.found[i].Info with { Focused = false } };
         var frame = WindowTools.Frame(app.Hwnd);
         var picked = ElementSelection.Choose([.. r.found.Select(f => new ElementSelection.Entry(f.Info.Layer is not null, f.Info.Focused, f.Tier, f.Info.Label, f.Info.Frame))],
             MaxElements, MaxLayerElements, MaxTexts);
@@ -103,6 +106,8 @@ internal sealed class TreeReader
     {
         if (depth > MaxDepth || OutOfTime) return;
         AutomationElementCollection kids;
+        var parentType = Uia.Get(parent, AutomationElement.ControlTypeProperty, ControlType.Custom);
+        bool inRow = parentType == ControlType.ListItem || parentType == ControlType.DataItem;
         try { kids = parent.FindAll(TreeScope.Children, Condition.TrueCondition); } catch (Exception) { return; }
         foreach (AutomationElement e in kids)
         {
@@ -115,6 +120,8 @@ internal sealed class TreeReader
             bool visible = !frame.IsEmpty && frame.Intersects(clip) && !Uia.Get(e, AutomationElement.IsOffscreenProperty, false);
             if (!visible && !frame.IsEmpty) continue;
             var info = Uia.Info(e, layer);
+            // The cells of a list row (name, date, size) are read-only boxes: the row itself is enough.
+            if (inRow && type == ControlType.Edit && !info.Focused && Uia.Get(e, ValuePattern.IsReadOnlyProperty, true)) continue;
             var (nextLayer, nextScope, nextClip) = (layer, scope, clip);
             if (type == ControlType.Menu && layer is null && !IsMenuBar(e, frame, clip)) nextLayer = ElementLayer.Menu;
             else if (info.Subrole == "AXDialog" || (type == ControlType.Window && depth > 0 && Uia.Get(e, WindowPattern.IsModalProperty, false)))

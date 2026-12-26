@@ -110,6 +110,8 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
     private async void RunQueue(int gen, CancellationToken ct)
     {
         running = true;
+        // Never inside Enqueue: a question the user declines must stop the commands enqueued right after it.
+        await Task.Yield();
         while (gen == generation && queue.Count > 0)
         {
             if (paused)
