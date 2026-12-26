@@ -176,7 +176,7 @@ function Heard($file, $more) {
 }
 $n = 0
 foreach ($c in @(@("Hey wuh lide", "WAKES <>"), @("Hey woo lide", "WAKES <>"), @("Okay glide", "WAKES <>"), @("Hey wuh lide, open the calculator", "WAKES <open the calculator"), @("Okay wuh lide, what time is it", "WAKES <what time is it"),
-                 @("Hey, what are you doing today?", ""), @("Okay, let us go to the store now", ""), @("Hey wait, I like that one", ""), @("Hey, why not", ""), @("Okay, why did he do that", ""), @("Hey, will you be there", ""), @("Okay, well I''d say yes to that", ""), @("Hey, white is a nice color", ""))) {
+                 @("Hey, what are you doing today?", ""), @("Okay, let us go to the store now", ""), @("Hey wait, I like that one", ""), @("Hey, why not", ""), @("Okay, why did he do that", ""), @("Hey, will you be there", ""), @("Okay, well I''d say yes to that", ""), @("Hey, white is a nice color", ""), @("Okay, wild idea", ""))) {
   $f = "$Out\say$((++$n)).wav"; Say-File $c[0] $f
   $text = Heard $f ""; Write-Host "SAID '$($c[0])' $text"
   if ($c[1]) { Expect "wakes: $($c[0])" ($text -match [regex]::Escape($c[1])) } else { Expect "doesn't wake: $($c[0])" ($text -match "TEXT \w" -and $text -notmatch "WAKES") }

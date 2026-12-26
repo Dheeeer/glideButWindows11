@@ -15,7 +15,7 @@ public sealed class WakePhrasesTests
     [Test] public void OtherTalkDoesNot()
     {
         foreach (string t in new[] { "", "Hey, wait.", "Hey, what are you doing?", "Hey, like, I don't know.", "Okay, let's go.", "Okay, what's next?", "Hey, look at that", "Wlide", "the glide path", "Hey you.", "Okay, right.",
-            "Hey, will you come?", "Hey, while you're up", "They glide over the ice.", "Okay, I'll do it with you.", "Hey Mike", "Okay, well I'd say yes.", "Hey, well, I’d go", "Hey Claude, open Edge.", "Hey Siri" })
+            "Hey, will you come?", "Hey, while you're up", "They glide over the ice.", "Okay, I'll do it with you.", "Hey Mike", "Hey, white is a nice color", "Okay, wild idea", "Hey, light it up", "Okay, well I'd say yes.", "Hey, well, I’d go", "Hey Claude, open Edge.", "Hey Siri" })
             Check.Equal<string?>(null, After(t), t);
     }
 
@@ -37,6 +37,7 @@ public sealed class WakePhrasesTests
     [Test] public void OwnPhrases()
     {
         Check.Equal("open Edge", After("Computer, open Edge", "computer"));
+        Check.Equal("on", After("White light on", "white light"));
         Check.Equal("mach die Tür zu", After("Hallo Jörg mach die Tür zu", "Hallo Jörg"));
         Check.Equal<string?>(null, After("Hey Wlide", "Computer"));
         Check.Equal<string?>(null, WakePhrases.CommandAfter("Hey Wlide", []));

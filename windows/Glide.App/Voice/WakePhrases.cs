@@ -49,6 +49,8 @@ public static class WakePhrases
     private static string Sound(string word)
     {
         string w = word.ToLowerInvariant().Replace("'", "").Replace("’", "");
+        // Everyday words the speech model gets right: they only match themselves.
+        if (w is "white" or "wild" or "light" or "while" or "with" or "wait" or "what" or "well" or "will") return "=" + w + "=";
         w = w switch { "hay" or "heya" or "hei" or "hej" => "hey", "ok" or "okey" or "okej" => "okay", _ => w };
         w = Regex.Replace(w, "ied$", "ide");
         w = w.Replace("igh", "i").Replace("wh", "w").Replace("ph", "f").Replace("ck", "k").Replace('y', 'i').Replace('c', 'k').Replace('d', 't').Replace('z', 's');
