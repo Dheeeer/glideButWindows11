@@ -10,8 +10,6 @@ namespace Glide.App.Settings;
 public enum MouseSpeed { Instant, Fast, Balanced, Deliberate }
 
 /// Global shortcut that shows/hides the Glide panel.
-public enum HotKeyPreset { CtrlAltSpace, CtrlShiftSpace, AltSpace, WinShiftSpace }
-
 public enum BarAnchor { Left, Center, Right }
 
 /// Whether screenshots go to an API model. Automatic sends them unless the preset lists the model as text-only.
@@ -29,21 +27,6 @@ public static class SettingNames
     {
         ProviderImageMode.Automatic => "Automatic", ProviderImageMode.Always => "On", _ => "Off",
     };
-
-    public static string DisplayName(this HotKeyPreset key) => key switch
-    {
-        HotKeyPreset.CtrlShiftSpace => "Ctrl+Shift+Space", HotKeyPreset.AltSpace => "Alt+Space",
-        HotKeyPreset.WinShiftSpace => "Win+Shift+Space", _ => "Ctrl+Alt+Space",
-    };
-
-    /// Win32 MOD_ALT 1, MOD_CONTROL 2, MOD_SHIFT 4, MOD_WIN 8.
-    public static uint Modifiers(this HotKeyPreset key) => key switch
-    {
-        HotKeyPreset.CtrlShiftSpace => 2 | 4, HotKeyPreset.AltSpace => 1, HotKeyPreset.WinShiftSpace => 8 | 4, _ => 2 | 1,
-    };
-
-    /// VK_SPACE.
-    public static uint Vk(this HotKeyPreset key) => 0x20;
 }
 
 /// Model choices offered in the UI. For Claude Code, `Id` is passed to `claude --model`; API models use
@@ -134,7 +117,7 @@ public sealed partial class GlideSettings
     private int screenshotWidth = 1280, maxStepsPerTask = 40;
     private double voiceCommitPause = 0.7;
     private bool speakReplies, keepDrawings = true, pauseOnUserInput = true, instantCommands = true, hideFromScreenCapture = true, hasCompletedSetup;
-    private HotKeyPreset hotKey = HotKeyPreset.CtrlAltSpace;
+    private Shortcut hotKey = Shortcut.Default;
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
@@ -178,7 +161,7 @@ public sealed partial class GlideSettings
     /// "tiny", "base" or "small".
     public string VoiceModel { get => voiceModel; set => Set(ref voiceModel, value); }
     public bool SpeakReplies { get => speakReplies; set => Set(ref speakReplies, value); }
-    public HotKeyPreset HotKey { get => hotKey; set => Set(ref hotKey, value); }
+    public Shortcut HotKey { get => hotKey; set => Set(ref hotKey, value); }
     /// Keep drawings on screen after a task finishes.
     public bool KeepDrawings { get => keepDrawings; set => Set(ref keepDrawings, value); }
     public bool PauseOnUserInput { get => pauseOnUserInput; set => Set(ref pauseOnUserInput, value); }
@@ -397,7 +380,7 @@ public sealed partial class GlideSettings
         if (Value("voiceCommitPause", 0.0) is > 0 and var pause) voiceCommitPause = pause;
         voiceModel = Value("voiceModel", voiceModel);
         speakReplies = Value("speakReplies", speakReplies);
-        hotKey = Choice("hotKey", hotKey);
+        hotKey = Shortcut.Parse(Value("hotKey", "")) ?? hotKey;
         keepDrawings = Value("keepDrawings", keepDrawings);
         pauseOnUserInput = Value("pauseOnUserInput", pauseOnUserInput);
         instantCommands = Value("instantCommands", instantCommands);

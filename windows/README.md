@@ -13,7 +13,7 @@ The Windows version of Glide: tell an AI what you want, by typing or talking, an
 
 | Keys | What it does |
 | --- | --- |
-| Ctrl+Alt+Space | Show the bar and type (you can change the shortcut in Settings) |
+| Ctrl+Alt+Space | Show the bar and type. Set your own keys in Settings, under App: Glide checks that no other app uses them |
 | Enter | Send an instruction, or add to a running task |
 | Esc, Esc | Stop the task, from any app |
 | Ctrl+D | Talk instead of typing, while the bar has the keyboard |

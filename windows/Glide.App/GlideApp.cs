@@ -21,7 +21,8 @@ internal sealed class GlideApp : IDisposable
     private Overlay overlay = null!;
     private Tray tray = null!;
     private HotKey? hotKey;
-    private HotKeyPreset registeredHotKey;
+    private Shortcut registeredHotKey;
+    private string? shortcutProblem;
     private UserActivityMonitor activity = null!;
     private IVoice voice = null!;
     private ReplySpeaker speaker = null!;
@@ -52,7 +53,7 @@ internal sealed class GlideApp : IDisposable
         };
         voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel));
         activity = new UserActivityMonitor { PauseOnInput = settings.PauseOnUserInput, OnUserTakeover = agent.UserTookOver, OnUserIdle = agent.UserResumed, OnDoubleEscape = StopTask };
-        tray = new Tray(settings.HotKey.DisplayName(), ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), () => System.Windows.Application.Current.Shutdown());
+        tray = new Tray(settings.HotKey.DisplayName, ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), () => System.Windows.Application.Current.Shutdown());
 
         bar.OnSubmit = t => Submit(t, InputSource.Typed);
         bar.OnStop = StopTask;
@@ -189,9 +190,11 @@ internal sealed class GlideApp : IDisposable
     {
         hotKey?.Dispose();
         registeredHotKey = settings.HotKey;
-        hotKey = new HotKey(settings.HotKey.Modifiers(), settings.HotKey.Vk(), ToggleBar);
-        tray.HotKey = settings.HotKey.DisplayName();
-        if (!hotKey.Registered) bar.AgentError($"The shortcut {settings.HotKey.DisplayName()} is used by another app. Pick another one in Settings.");
+        hotKey = new HotKey(settings.HotKey, ToggleBar);
+        tray.HotKey = settings.HotKey.DisplayName;
+        if (shortcutProblem is not null) bar.ClearError(shortcutProblem);
+        shortcutProblem = hotKey.Registered ? null : $"The shortcut {settings.HotKey.DisplayName} is used by another app. Set another one in Settings, under App.";
+        if (shortcutProblem is not null) bar.AgentError(shortcutProblem);
     }
 
     private void ShowModel()

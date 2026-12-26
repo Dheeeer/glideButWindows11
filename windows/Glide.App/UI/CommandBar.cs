@@ -268,6 +268,9 @@ internal sealed class CommandBar : Window, IAgentUI
         Refresh();
     }
 
+    /// Takes back a message that is no longer true.
+    public void ClearError(string text) { if (error == text) { error = null; Refresh(); } }
+
     public void AgentMetrics(TurnMetrics m) { }
 
     public Task<bool> AgentConfirm(string question)

@@ -23,7 +23,7 @@ public sealed class GlideSettingsTests : IDisposable
         s.Effort = "high";
         s.Effort = "high";
         Check.Equal(1, changes);
-        s.HotKey = HotKeyPreset.AltSpace;
+        s.HotKey = new Shortcut(Shortcut.Ctrl | Shortcut.Alt, 'G');
         s.BarAnchor = BarAnchor.Right;
         s.CustomInstructions = "Be \"brief\"\n";
         s.VoiceCommitPause = 1.2;
@@ -33,7 +33,7 @@ public sealed class GlideSettingsTests : IDisposable
         s.SetImageMode(ProviderImageMode.Never, ModelPreset.Ollama);
         var t = new GlideSettings(Path_);
         Check.Equal("high", t.Effort);
-        Check.Equal(HotKeyPreset.AltSpace, t.HotKey);
+        Check.Equal(new Shortcut(Shortcut.Ctrl | Shortcut.Alt, 'G'), t.HotKey);
         Check.Equal(BarAnchor.Right, t.BarAnchor);
         Check.Equal("Be \"brief\"\n", t.CustomInstructions);
         Check.Equal(1.2, t.VoiceCommitPause);

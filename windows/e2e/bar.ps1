@@ -7,6 +7,7 @@ Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Threading;
 public static class Keys {
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
   public static void Press(params byte[] keys) {
     foreach (var k in keys) keybd_event(k, 0, 0, UIntPtr.Zero); Thread.Sleep(60);
     for (int i = keys.Length - 1; i >= 0; i--) keybd_event(keys[i], 0, 2, UIntPtr.Zero); Thread.Sleep(60);
@@ -25,6 +26,29 @@ function Wait-Log($pattern, $seconds) {
 }
 
 New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Glide" | Out-Null
+# Setting a shortcut: this script plays the other app that already has Ctrl+Alt+J.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Find($name) {
+  $c = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)
+  [System.Windows.Automation.AutomationElement]::RootElement.FindFirst("Descendants", $c)
+}
+$held = [Keys]::RegisterHotKey([IntPtr]::Zero, 77, 3, 0x4A); Write-Host "holding Ctrl+Alt+J: $held"
+$cfg = "$env:LOCALAPPDATA\Glide\settings.json"
+Set-Content $cfg '{"hideFromScreenCapture": false}'
+$app = Start-Process $Glide -PassThru; Start-Sleep 7
+$button = Find "Change shortcut"
+Expect "the shortcut button is in Settings" ($null -ne $button)
+$button.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() 2>$null
+$button.SetFocus(); Start-Sleep -Milliseconds 500
+$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500
+[Keys]::Press(0x11, 0x12, 0x4A); Start-Sleep 1; Shot "ui-0taken"
+Expect "a taken shortcut is refused" ($null -ne (Find "Ctrl+Alt+J is used by another app or by Windows. Try another one."))
+$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -Milliseconds 500
+[Keys]::Press(0x11, 0x10, 0x78); Start-Sleep 2; Shot "ui-0set"
+Expect "a free shortcut is saved" ((Get-Content -Raw $cfg) -match "Ctrl\+Shift\+F9|Ctrl\\u002BShift\\u002BF9")
+Expect "Glide holds the new shortcut" (-not [Keys]::RegisterHotKey([IntPtr]::Zero, 78, 6, 0x78))
+Stop-Process $app -Force; Start-Sleep 1
+
 Copy-Item "$PSScriptRoot\settings.json" "$env:LOCALAPPDATA\Glide\settings.json"
 ConvertTo-Json @(
   "type ""typed through the bar""`nlook",
@@ -37,7 +61,7 @@ $app = Start-Process $Glide -PassThru; Start-Sleep 6
 Start-Process notepad; Start-Sleep 3
 Shot "ui-1rest"
 
-[Keys]::Press(0x11, 0x12, 0x20); Start-Sleep 1          # Ctrl+Alt+Space
+[Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1          # Ctrl+Alt+G, a shortcut of our own
 [Keys]::Text("write something for me now"); Start-Sleep -Milliseconds 400; Shot "ui-2typed"
 [Keys]::Press(0x0D)
 Expect "the instruction reached the model" (Wait-Log "<user>write something for me now</user>" 15)
@@ -45,11 +69,11 @@ Expect "Glide looked at Notepad, not at itself" ((Get-Content -Raw "$Out\ui-mode
 Expect "typing went to Notepad" (Wait-Log "=""?.?typed through the bar" 15)
 Start-Sleep 2; Shot "ui-3question"
 Expect "nothing ran before the approval" ((Get-Content -Raw "$Out\ui-model.txt") -notmatch "request 3")
-[Keys]::Press(0x11, 0x12, 0x20); Start-Sleep 1; [Keys]::Press(0x0D)   # focus the bar, Enter approves
+[Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1; [Keys]::Press(0x0D)   # focus the bar, Enter approves
 Expect "the approved step ran" (Wait-Log "typed through the bar and approved" 15)
 Start-Sleep 2; Shot "ui-4done"
 
-[Keys]::Press(0x11, 0x12, 0x20); Start-Sleep 1
+[Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1
 [Keys]::Text("now wait a while for me"); [Keys]::Press(0x0D)
 Expect "second task started" (Wait-Log "request 4" 15)
 Start-Sleep 2; [Keys]::Press(0x1B); Start-Sleep -Milliseconds 200; [Keys]::Press(0x1B); Start-Sleep 1; Shot "ui-5stopped"

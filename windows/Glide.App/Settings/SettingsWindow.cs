@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Glide.App.Native;
 using Glide.Core;
 
 namespace Glide.App.Settings;
@@ -106,7 +107,7 @@ public sealed class SettingsWindow : Window
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock { Text = "Welcome to Glide", FontSize = 24, FontWeight = FontWeights.SemiBold });
         panel.Children.Add(Note("Glide lets an AI model use your PC with you. Type or talk; it clicks, types and points things out while you watch."));
-        panel.Children.Add(Note($"Press {settings.HotKey.DisplayName()} anywhere to open Glide. Press Esc twice to stop it. Pick an AI below to get started."));
+        panel.Children.Add(Note($"Press {settings.HotKey.DisplayName} anywhere to open Glide. Press Esc twice to stop it. Pick an AI below to get started."));
         var border = new Border { Child = panel, Padding = new(16), Margin = new(0, 8, 0, 0), CornerRadius = new(8), BorderThickness = new(1) };
         border.SetResourceReference(Border.BorderBrushProperty, "ControlElevationBorderBrush");
         border.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
@@ -461,9 +462,55 @@ public sealed class SettingsWindow : Window
     private void BuildApp(Panel body)
     {
         body.Children.Add(Header("App"));
-        Row(body, "Shortcut", Combo("Shortcut", Enum.GetValues<HotKeyPreset>().Select(k => (k, k.DisplayName())), settings.HotKey, k => settings.HotKey = k));
+        Row(body, "Shortcut", ShortcutPicker());
         Row(body, "", Check("Start with Windows", settings.StartWithWindows, v => settings.StartWithWindows = v));
         Row(body, "", Check("Hide Glide from screenshots and screen sharing", settings.HideFromScreenCapture, v => settings.HideFromScreenCapture = v));
+    }
+
+    /// Shows the shortcut, records a new one, and offers ones that are free.
+    private UIElement ShortcutPicker()
+    {
+        var status = Note("");
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(status, System.Windows.Automation.AutomationLiveSetting.Polite);
+        var free = new WrapPanel();
+        ShortcutRecorder? recorder = null;
+        Button change = null!;
+
+        void Stop() { recorder?.Dispose(); recorder = null; change.Content = settings.HotKey.DisplayName; }
+        void Offer()
+        {
+            free.Children.Clear();
+            foreach (var s in Shortcut.Suggestions.Where(s => s != settings.HotKey && s.Problem() is null && HotKey.IsFree(s)).Take(3))
+            {
+                var b = Button(s.DisplayName, "Use " + s.DisplayName, () => Try(s));
+                b.Margin = new Thickness(0, 6, 8, 0);
+                free.Children.Add(b);
+            }
+        }
+        void Try(Shortcut s)
+        {
+            string? problem = s.Problem() ?? (HotKey.IsFree(s) ? null : $"{s.DisplayName} is used by another app or by Windows. Try another one.");
+            if (problem is null) settings.HotKey = s;
+            Stop();
+            status.Text = problem ?? $"{s.DisplayName} is free, and now opens Glide.";
+            Offer();
+        }
+        change = Button(settings.HotKey.DisplayName, "Change shortcut", () =>
+        {
+            if (recorder is not null) { Stop(); return; }
+            change.Content = "Press the keys you want…";
+            status.Text = "Hold Ctrl, Alt, Shift or the Windows key and press another key. Esc cancels.";
+            recorder = new ShortcutRecorder(
+                held => { if (recorder is not null) change.Content = held == 0 ? "Press the keys you want…" : new Shortcut(held, 0).DisplayName.Replace("Key0", "…"); },
+                s => { if (s is { } pressed) Try(pressed); else { Stop(); status.Text = "Not changed."; } });
+        });
+        change.MinWidth = 220;
+        change.HorizontalAlignment = HorizontalAlignment.Left;
+        Deactivated += (_, _) => { if (recorder is not null) Stop(); };
+        Closed += (_, _) => Stop();
+        status.Text = HotKey.IsFree(settings.HotKey) ? "Click to set your own." : $"{settings.HotKey.DisplayName} is used by another app. Click to set your own, or pick a free one:";
+        Offer();
+        return Stack(change, status, free);
     }
 
     // ---- Controls
