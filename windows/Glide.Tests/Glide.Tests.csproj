@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Glide.Core/Glide.Core.csproj" /></ItemGroup>
+  <ItemGroup><None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>
