@@ -36,7 +36,7 @@ $t = Run "notepad" "write a note for me please, thanks" @(
 $text = Get-Content -Raw "$Out\notepad-model.txt"
 Expect "notepad finished" ($t -match "FINISHED")
 Expect "the model saw Notepad" ($text -match "app: .*Notepad")
-Expect "the typed text is in the element list" ($text -match "Hello from Glide")
+Expect "the typed text is in the element list" ($text -match "=.Hello from Glide")
 
 # 2. The run dialog: click and set by element id.
 $t = Run "dialog" "check the about box for me, thanks" @(

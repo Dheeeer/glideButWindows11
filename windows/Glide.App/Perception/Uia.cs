@@ -134,10 +134,21 @@ internal static class Uia
         if (role is "AXTextField" or "AXTextArea" or "AXComboBox" or "AXPopUpButton" or "AXRow" && Has(e, AutomationElement.IsValuePatternAvailableProperty))
         {
             string v = Get(e, ValuePattern.ValueProperty, "");
-            return (v.Length > 400 ? v[..400] : v, v.Length);
+            return (Cap(v), v.Length);
+        }
+        // Editors (Notepad, Word, WordPad) offer their text as a document instead of a value.
+        if (role == "AXTextArea")
+        {
+            try
+            {
+                if (e.TryGetCurrentPattern(TextPattern.Pattern, out object p)) { string v = ((TextPattern)p).DocumentRange.GetText(20_000); return (Cap(v), v.Length); }
+            }
+            catch (Exception x) when (x is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
         }
         return (null, null);
     }
+
+    private static string Cap(string v) => v.Length > 400 ? v[..400] : v;
 
     public static UIElementInfo Info(AutomationElement e, ElementLayer? layer = null, string? dialog = null)
     {
