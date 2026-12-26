@@ -60,6 +60,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             if (mine != session || !IsListening) return;
             OnLevel?.Invoke(segmenter.Add(samples));
             if (segmenter.TakeFinished() is { } speech) Send(speech, mine);
+            else if (Status != "Ready") segmenter.ForgetSilence(); // waiting for the voice model isn't silence
             else if (segmenter.SilentSeconds > SilenceLimit) OnSilence?.Invoke();
         }));
         current = segmenter;
@@ -260,6 +261,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
         private short[]? finished;
         private long silent;
         public double SilentSeconds => (double)silent / Rate;
+        public void ForgetSilence() => silent = 0;
 
         /// Returns the level for the meter, 0 to 1.
         public double Add(short[] samples)
