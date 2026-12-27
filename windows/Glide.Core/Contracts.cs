@@ -60,6 +60,8 @@ public interface IActionExecuting
     Task Drain();
     void CancelAll();
     IReadOnlyList<string> TakeFeedback();
+    /// The task is over: lets go of every key and button that was kept down.
+    void ReleaseKept() { }
     /// Pid of the app the batch's last `open` brought to the front, until TakeFeedback or CancelAll.
     int? OpenedAppPid { get; }
 }

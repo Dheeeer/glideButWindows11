@@ -34,6 +34,7 @@ public sealed class RiskGateTests
             El(5, "How to delete files on your PC", "AXLink"), El(6, "Send a message", "AXTextArea"),
             El(7, "Place your order", "AXLink"), El(8, "Archive"), El(9, "Send", "AXStaticText"), El(10, "Move to Recycle Bin Ctrl+D", "AXMenuItem"));
         Asks("Click “Send” in Outlook?", Click(1), s);
+        Asks("Click “Send” in Outlook?", new GlideAction.Hold([], 100) { Button = MouseButton.Left, At = new Target.Element(1) }, s);
         Asks("Click “Delete…” in Outlook?", Click(2), s);
         Asks("Click “Buy Now – $9.99” in Outlook?", Click(3), s);
         Asks("Click “Place your order” in Outlook?", Click(7), s);

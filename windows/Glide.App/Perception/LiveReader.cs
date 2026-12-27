@@ -48,6 +48,21 @@ internal static class LiveReader
         return Uia.Get(live, AutomationElement.IsOffscreenProperty, false) && Uia.Frame(live).IsEmpty ? null : Uia.Info(live);
     }, null, 500);
 
+    /// The address of the page a browser window shows.
+    public static Task<Uri?> WebAddress(nint window) => UiaThread.Run<Uri?>(() =>
+    {
+        var root = AutomationElement.FromHandle(window);
+        foreach (AutomationElement e in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)))
+            if (e.TryGetCurrentPattern(ValuePattern.Pattern, out object v) && Uri.TryCreate(((ValuePattern)v).Current.Value, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "file") return u;
+        return null;
+    }, null, 2500);
+
+    /// What is under a point of the screen.
+    public static Task<UIElementInfo?> At(PointD p) => UiaThread.Run(() =>
+    {
+        using (Uia.Cache.Activate()) return Uia.Info(AutomationElement.FromPoint(new(p.X, p.Y)));
+    }, null, 500);
+
     /// Whether the address bar check's parent walk meets a web page. Null = couldn't tell.
     public static Task<bool?> IsInsideWebArea(AutomationElement e) => UiaThread.Run<bool?>(() =>
     {

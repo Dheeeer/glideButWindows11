@@ -29,6 +29,10 @@ internal sealed class GlideApp : IDisposable
     private SettingsWindow? settingsWindow;
     private ThoughtsWindow? thoughtsWindow;
     private TaskRecorder recorder = null!;
+    private MemoryKeeper memory = null!;
+    private MemoryWindow? memoryWindow;
+    private bool askingToForget;
+    private int keptAnyway;
     private readonly DispatcherTimer settingsDelay = new() { Interval = TimeSpan.FromMilliseconds(600) }, drawingsFade = new() { Interval = TimeSpan.FromSeconds(8) };
     private string lastInstruction = "", shownModel = "";
     private int hintCheck;
@@ -51,7 +55,7 @@ internal sealed class GlideApp : IDisposable
         overlay = new Overlay(() => settings.HideFromScreenCapture);
         var executor = new ActionExecutor(perception, overlay, () => settings.MouseSpeed.GlideSeconds());
         bar = new CommandBar(settings.BarAnchor, settings.HideFromScreenCapture);
-        executor.PassThrough = points => Theme.LetThrough([bar, settingsWindow, thoughtsWindow], points);
+        executor.PassThrough = points => Theme.LetThrough([bar, settingsWindow, thoughtsWindow, memoryWindow], points);
         session = new ModelSessionRouter(settings, secrets);
         speaker = new ReplySpeaker(() => settings.SpeakReplies);
         agent = new AgentController(session, perception, executor, new SpokenUI(bar, speaker), () => settings.AgentSettings)
@@ -61,7 +65,9 @@ internal sealed class GlideApp : IDisposable
             OnPhaseChange = PhaseChanged,
             Trace = recorder = new TaskRecorder(Path.Combine(Program.DataFolder, "Thoughts"), () => settings.SavedTasks),
         };
-        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel, settings.AfterCommand == AfterCommand.StopListening, settings.VoiceIsolation, settings.AutomaticVolume) { WakePhrases = settings.WakeListening ? settings.WakePhrases : [] });
+        executor.Memory = memory = new MemoryKeeper(new MemoryStore(Path.Combine(Program.DataFolder, "Memory")), executor.Launcher);
+        agent.Memories = () => memory.Store.Summary();
+        voice = new WhisperVoice(() => new VoiceOptions(settings.VoiceLanguage, settings.VoiceCommitPause, settings.VoiceModel, settings.AfterCommand == AfterCommand.StopListening, settings.VoiceIsolation, settings.AutomaticVolume) { WakePhrases = settings.WakeListening ? settings.WakePhrases : [], Names = () => NamesToExpect(executor) });
         activity = new UserActivityMonitor { PauseOnInput = settings.PauseOnUserInput, OnUserTakeover = agent.UserTookOver, OnUserIdle = agent.UserResumed, OnDoubleEscape = StopTask };
         tray = new Tray(settings.HotKey.DisplayName, ShowBar, StopTask, NewConversation, ShowSettings, () => ShowSetup(), CheckFromTray, () => System.Windows.Application.Current.Shutdown());
 
@@ -70,6 +76,7 @@ internal sealed class GlideApp : IDisposable
         bar.OnToggleVoice = ToggleVoice;
         bar.OnOpenSettings = ShowSettings;
         bar.OnOpenThoughts = ShowThoughts;
+        bar.OnOpenMemory = ShowMemory;
         bar.OnRetry = () =>
         {
             // After a microphone problem this means the microphone, not the last task over again.
@@ -160,7 +167,13 @@ internal sealed class GlideApp : IDisposable
         drawingsFade.Stop();
         if (phase.Kind == AgentPhaseKind.Idle && !settings.KeepDrawings) drawingsFade.Start();
         if (phase.Kind == AgentPhaseKind.Error) _ = RefreshHint();
+        if (!phase.IsBusy) Run(ForgetOld);
     }
+
+    /// What the user may name aloud: their own words, then running apps, then installed ones.
+    private IReadOnlyList<string> NamesToExpect(ActionExecutor executor)
+        => [.. settings.VoiceWords.Append(Brand.Name).Concat(WindowTools.AppWindows().Select(h => WindowTools.Describe(h)?.Name ?? "")).Concat(executor.Launcher.Names.Where(SpokenNames.IsUseful))
+            .Where(n => n.Length > 1).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// The talking shortcut: shows the bar and listens; pressed again, sends what you said and stops listening. The
     /// bar doesn't take the keyboard, so your app stays in front.
@@ -321,6 +334,40 @@ internal sealed class GlideApp : IDisposable
         thoughtsWindow.Activate();
     }
 
+    private void ShowMemory()
+    {
+        if (memoryWindow is null)
+        {
+            memoryWindow = new MemoryWindow(memory.Store, m => Run(async () => bar.Tell(await memory.Reopen(m, CancellationToken.None))));
+            memoryWindow.Closed += (_, _) => memoryWindow = null;
+            Theme.PrepareLetThrough(memoryWindow, settings.HideFromScreenCapture);
+            memoryWindow.Show();
+        }
+        if (memoryWindow.WindowState == System.Windows.WindowState.Minimized) memoryWindow.WindowState = System.Windows.WindowState.Normal;
+        memoryWindow.Activate();
+    }
+
+    /// Deletes the oldest memories above the limit, after asking when the user wants that. Never in the middle of a task.
+    private async Task ForgetOld()
+    {
+        await Task.Delay(700); // the answer to the user first
+        if (askingToForget || agent.Phase.IsBusy) return;
+        var old = memory.Store.Overdue(settings.SavedMemories);
+        if (old.Count == 0) { keptAnyway = 0; return; }
+        if (!settings.AskBeforeForgetting) { memory.Store.Delete(old); return; }
+        if (old.Count <= keptAnyway) return; // "Keep for now" holds until there are more
+        askingToForget = true;
+        var w = new ForgetWindow(memory.Store, old, settings.SavedMemories);
+        w.Closed += (_, _) =>
+        {
+            askingToForget = false;
+            if (w.Delete) memory.Store.Delete(old.Where(m => !m.Pinned));
+            keptAnyway = memory.Store.Overdue(settings.SavedMemories).Count;
+        };
+        w.Show();
+        w.Activate();
+    }
+
     private void ShowSetup()
     {
         var w = SettingsWindow.ShowSetup(settings, secrets, () => voice.Status, voice.Test, CheckNow, () => voice.WakeStatus);
@@ -335,8 +382,9 @@ internal sealed class GlideApp : IDisposable
     {
         activity.PauseOnInput = settings.PauseOnUserInput;
         recorder.Prune();
+        Run(ForgetOld);
         voice.RefreshWake();
-        foreach (var w in new System.Windows.Window?[] { settingsWindow, thoughtsWindow }) if (w is not null) Theme.PrepareLetThrough(w, settings.HideFromScreenCapture);
+        foreach (var w in new System.Windows.Window?[] { settingsWindow, thoughtsWindow, memoryWindow }) if (w is not null) Theme.PrepareLetThrough(w, settings.HideFromScreenCapture);
         RegisterHotKeys();
         Theme.MakeAuxiliary(bar, false, settings.HideFromScreenCapture);
         ShowModel();

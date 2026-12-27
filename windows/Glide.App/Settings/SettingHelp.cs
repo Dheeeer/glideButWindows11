@@ -39,10 +39,14 @@ internal static class SettingHelp
         ["Microphone test"] = "Shows whether Wlide hears you, using the settings above. If the bar barely moves, check which microphone Windows uses, under Windows Settings > System > Sound.",
         ["Listen for wake phrases"] = "Turns the microphone on when you say one of your phrases, so you can start without touching anything. All of it happens on this PC: until a phrase is heard, no sound or text is saved or sent. The microphone stays on the whole time and each thing said near it takes some processor power, so laptops run down faster. The first time, it downloads the voice model.",
         ["Wake phrases"] = "What you say to wake Wlide. You can go on in the same breath: “Hey Wlide, open Edge”. Two or more words work best. It also accepts words that sound alike, so short or common phrases can wake it by mistake; press Esc then.",
+        ["Words to know"] = "Names that get written down wrong when you say them, such as games, friends or places. Wlide already knows the names of your apps. Add only what it gets wrong: with many words, it may hear one where you said something else.",
         ["Speak replies"] = "Reads Wlide's answers out loud. Handy when you talk to it from a distance. Everyone in the room hears them too.",
         // Thought process
         ["Explain each step"] = "The AI adds a short reason to its steps, which you can read under Open thought process. Turn it off for slightly faster answers that use a little less of your limit. Every action is still listed.",
         ["Tasks to keep"] = "How many tasks you can look back at under Open thought process. When there are more, the oldest is deleted. They are small text files on this PC, without screenshots. Lowering this deletes the oldest ones right away.",
+        // Memory
+        ["Memories to keep"] = "How many things Wlide remembers for you. When there are more, the oldest goes first. Pinned ones never go and don't count. Memories stay on this PC, but the AI gets a list of their titles with each task, so keeping very many uses a little more of your limit.",
+        ["Ask before deleting old memories"] = "Shows you which old memories would go, so you can keep or pin some. Turn it off to have the oldest ones deleted without asking.",
         // Name and icon
         ["Name"] = "What the app calls itself: in the bar, its windows, the taskbar and next to the clock. In File Explorer and Task Manager the program stays Wlide.exe.",
         ["Icon"] = "The picture for the bar, the taskbar and next to the clock. Square pictures look best. A shortcut on your desktop gets the name and icon you have at that moment, so make a new one after changing them.",

@@ -81,6 +81,8 @@ if (Test-Path $edge) {
   Expect "Send asked first" ($t -match "DECLINED Click .Send order")
 }
 
+. "$PSScriptRoot\mouse.ps1"
+
 # 7. The app itself starts and stays up.
 $p = Start-Process $Glide -PassThru; Start-Sleep 6; Shot "app"
 Expect "Glide keeps running" (-not $p.HasExited)

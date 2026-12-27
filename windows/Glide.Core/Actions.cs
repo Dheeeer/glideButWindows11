@@ -89,7 +89,16 @@ public abstract record GlideAction
         public override int GetHashCode() => HashCode.Combine(Target, Button, Count);
     }
     public sealed record Move(Target Target) : GlideAction;
-    public sealed record Drag(Target From, Target To) : GlideAction;
+    /// Via: points passed on the way, for drawing and for paths that matter.
+    public sealed record Drag(Target From, Target To) : GlideAction
+    {
+        public IReadOnlyList<Target> Via { get; init; } = [];
+        public MouseButton Button { get; init; } = MouseButton.Left;
+        /// For apps that missed a normal drag.
+        public bool Slow { get; init; }
+        public bool Equals(Drag? o) => o is not null && From == o.From && To == o.To && Button == o.Button && Slow == o.Slow && Via.SequenceEqual(o.Via);
+        public override int GetHashCode() => HashCode.Combine(From, To, Via.Count, Button, Slow);
+    }
     /// Scroll by lines. Dy > 0 scrolls down, Dx > 0 scrolls right. Null target = wherever the mouse is.
     public sealed record Scroll(Target? Target, int Dx, int Dy) : GlideAction;
     /// Type text into whatever has keyboard focus. `\n` presses Enter.
@@ -102,13 +111,33 @@ public abstract record GlideAction
         public bool Equals(Key? o) => o is not null && Combos.SequenceEqual(o.Combos);
         public override int GetHashCode() => Combos.Count;
     }
-    /// Keeps all the keys down together, then releases them. Each combo is one key with the shared modifiers; holding only
-    /// modifiers is one combo without a key.
+    /// Keeps all the keys, and a mouse button, down together, then releases them. Each combo is one key with the shared
+    /// modifiers; holding only modifiers is one combo without a key.
     public sealed record Hold(IReadOnlyList<KeyCombo> Combos, int Milliseconds) : GlideAction
     {
         public const int Max = 10_000;
-        public bool Equals(Hold? o) => o is not null && Milliseconds == o.Milliseconds && Combos.SequenceEqual(o.Combos);
-        public override int GetHashCode() => HashCode.Combine(Combos.Count, Milliseconds);
+        public MouseButton? Button { get; init; }
+        /// Where to press the button; null = where the pointer is.
+        public Target? At { get; init; }
+        /// Stays down over the next steps, until LetGo.
+        public bool Keep { get; init; }
+        public bool Equals(Hold? o) => o is not null && Milliseconds == o.Milliseconds && Button == o.Button && At == o.At && Keep == o.Keep && Combos.SequenceEqual(o.Combos);
+        public override int GetHashCode() => HashCode.Combine(Combos.Count, Milliseconds, Button, Keep);
+        /// What is held, by the names LetGo uses.
+        public IReadOnlyList<string> Names => [.. Combos.Count == 0 ? [] : Combos[0].Modifiers.Select(NameOf), .. Combos.Select(c => c.Key).Where(k => k.Length > 0), .. Button is { } b ? [NameOf(b)] : Array.Empty<string>()];
+        public static string NameOf(KeyModifier m) => m == KeyModifier.Control ? "ctrl" : m.ToString().ToLowerInvariant();
+        public static string NameOf(MouseButton b) => b switch { MouseButton.Right => "rightmouse", MouseButton.Middle => "middlemouse", _ => "mouse" };
+    }
+    /// Releases what a Hold with Keep left down. Empty = everything.
+    public sealed record LetGo(IReadOnlyList<string> Names) : GlideAction
+    {
+        public bool Equals(LetGo? o) => o is not null && Names.SequenceEqual(o.Names);
+        public override int GetHashCode() => Names.Count;
+    }
+    /// Pushes the mouse by this many units without a goal on screen: turns the view in games that capture the pointer.
+    public sealed record Turn(int Dx, int Dy) : GlideAction
+    {
+        public const int Max = 4000;
     }
     public sealed record Open(string What) : GlideAction;
     public sealed record Wait(int Milliseconds) : GlideAction;
@@ -117,6 +146,13 @@ public abstract record GlideAction
     public sealed record Annotate(Annotation Annotation) : GlideAction;
     public sealed record ClearAnnotations : GlideAction;
     public sealed record Confirm(string Question) : GlideAction;
+    /// Saves a note, or all open windows (then the text is a title, or empty).
+    public sealed record Remember(string Text, bool Windows = false) : GlideAction;
+    /// Shows the model everything in one memory, by number or by words in it. Ends the batch like `look`.
+    public sealed record Recall(string What) : GlideAction;
+    /// Opens the windows of a memory again.
+    public sealed record Reopen(int Number) : GlideAction;
+    public sealed record Forget(int Number) : GlideAction;
     public sealed record Done : GlideAction;
     /// The model's short reason for the commands that follow. Only recorded, never run.
     public sealed record Why(string Text) : GlideAction;
@@ -124,7 +160,7 @@ public abstract record GlideAction
     /// Control actions are handled by the agent loop and never reach the executor's input layer.
     public bool IsControl => this is Look or Done or Why;
     /// True for actions that change the UI or move the pointer.
-    public bool TouchesUI => this is Click or Move or Drag or Scroll or TypeText or SetText or Key or Hold or Open;
+    public bool TouchesUI => this is Click or Move or Drag or Scroll or TypeText or SetText or Key or Hold or LetGo or Turn or Open or Reopen;
 
     public string ShortDescription
     {
@@ -137,7 +173,7 @@ public abstract record GlideAction
                         : c.Count == 2 ? "Double-click" : c.Count >= 3 ? "Triple-click" : "Click";
                     return $"{verb} {c.Target.ShortDescription}" + (c.Modifiers.Count == 0 ? "" : " with " + new KeyCombo(c.Modifiers, "").DisplayName);
                 case Move m: return $"Move to {m.Target.ShortDescription}";
-                case Drag d: return $"Drag {d.From.ShortDescription} → {d.To.ShortDescription}";
+                case Drag d: return (d.Button == MouseButton.Left ? "Drag " : $"Drag with the {d.Button.ToString().ToLowerInvariant()} button ") + string.Join(" → ", new[] { d.From }.Concat(d.Via).Append(d.To).Select(t => t.ShortDescription)) + (d.Slow ? " slowly" : "");
                 case Scroll s:
                     string dir = s.Dy > 0 ? "down" : s.Dy < 0 ? "up" : s.Dx > 0 ? "right" : "left";
                     return $"Scroll {dir} {Math.Max(Math.Abs(s.Dx), Math.Abs(s.Dy))}" + (s.Target is null ? "" : $" at {s.Target.ShortDescription}");
@@ -145,8 +181,12 @@ public abstract record GlideAction
                 case SetText t: return $"Set {t.Target.ShortDescription} to “{t.Text.TruncatedForDisplay(32)}”";
                 case Key k: return "Press " + string.Join(" ", k.Combos.Select(c => c.DisplayName));
                 case Hold h:
-                    string keys = string.Join("+", h.Combos.Select((c, i) => (i == 0 ? c : new KeyCombo([], c.Key)).DisplayName));
-                    return $"Hold {keys} for {(h.Milliseconds / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} s";
+                    var parts = h.Combos.Select((c, i) => (i == 0 ? c : new KeyCombo([], c.Key)).DisplayName).Where(n => n.Length > 0).ToList();
+                    if (h.Button is { } mouse) parts.Add($"the {mouse.ToString().ToLowerInvariant()} mouse button");
+                    string keys = string.Join(h.Button is null ? "+" : " and ", parts) + (h.At is null ? "" : $" on {h.At.ShortDescription}");
+                    return h.Keep ? $"Keep {keys} down" : $"Hold {keys} for {(h.Milliseconds / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} s";
+                case LetGo l: return l.Names.Count == 0 ? "Let go of everything" : "Let go of " + string.Join(", ", l.Names.Select(n => n switch { "mouse" => "the left mouse button", "rightmouse" => "the right mouse button", "middlemouse" => "the middle mouse button", _ => new KeyCombo(n).DisplayName }));
+                case Turn t: return "Turn " + string.Join(" and ", new[] { (t.Dx, "right", "left"), (t.Dy, "down", "up") }.Where(x => x.Item1 != 0).Select(x => $"{(x.Item1 > 0 ? x.Item2 : x.Item3)} {Math.Abs(x.Item1)}"));
                 case Open o: return $"Open {o.What.TruncatedForDisplay(48)}";
                 case Wait w: return $"Wait {w.Milliseconds} ms";
                 case Look l: return l.Screenshot ? "Take a screenshot" : "Look at the screen";
@@ -154,6 +194,10 @@ public abstract record GlideAction
                 case Annotate a: return "Draw " + a.Annotation.Kind.ToString().ToLowerInvariant() + (a.Annotation.Label is { } l2 ? $" “{l2.TruncatedForDisplay(30)}”" : "");
                 case ClearAnnotations: return "Clear drawings";
                 case Confirm c: return $"Confirm: {c.Question.TruncatedForDisplay(60)}";
+                case Remember r: return r.Windows ? "Remember the open windows" : $"Remember “{r.Text.TruncatedForDisplay(60)}”";
+                case Recall r: return $"Look up memory {r.What.TruncatedForDisplay(40)}";
+                case Reopen r: return $"Open the windows of memory {r.Number}";
+                case Forget f: return $"Forget memory {f.Number}";
                 case Done: return "Done";
                 case Why w: return w.Text;
                 default: return "";

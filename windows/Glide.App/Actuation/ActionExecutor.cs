@@ -23,6 +23,7 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
     /// Lets clicks through Glide's own bar while the action at these points runs.
     public Func<IReadOnlyList<PointD>, IDisposable?> PassThrough { get; set; } = _ => null;
     public AppLauncher Launcher { get; } = new();
+    public MemoryKeeper? Memory { get; set; }
 
     private readonly InputController input = new();
     private readonly Queue<GlideAction> queue = new();
@@ -72,6 +73,7 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
         generation++;
         queue.Clear();
         cancel.Cancel();
+        LetGoBecause(paused ? "the user took over" : "the task was interrupted");
         cancel = new();
         running = false;
         drop.TakeNote();
@@ -87,9 +89,34 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
     {
         List<string> items = [.. feedback];
         if (drop.TakeNote() is { } note) items.Add(note);
+        if (InputController.Kept is { Count: > 0 } down) items.Add($"still kept down: {string.Join(", ", down)} (`up {down[0]}` or `up all` lets go)");
         feedback.Clear();
         EndBatch();
         return items;
+    }
+
+    public void ReleaseKept() { InputController.LetGo([]); keptWatch.Stop(); }
+
+    // ---- Kept keys. They never stay down unattended: not in another window, not while the user is asked or has taken
+    // over, and not when no step has come for a while.
+
+    private const int KeptMaxIdleMs = 60_000;
+    private readonly System.Windows.Threading.DispatcherTimer keptWatch = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private nint keptWindow;
+    private long lastStep;
+
+    private void LetGoBecause(string reason)
+    {
+        if (InputController.Kept is not { Count: > 0 } down) return;
+        ReleaseKept();
+        AddFeedback($"let go of {string.Join(", ", down)} because {reason}; press again with `down` if still needed");
+    }
+
+    private void WatchKept(object? sender, EventArgs e)
+    {
+        if (InputController.Kept.Count == 0) { keptWatch.Stop(); return; }
+        if (Win32.GetForegroundWindow() is var now && now != 0 && now != keptWindow) LetGoBecause("another window came to the front");
+        else if (Environment.TickCount64 - lastStep > KeptMaxIdleMs) LetGoBecause("no step came for a minute");
     }
 
     private void EndBatch()
@@ -133,8 +160,11 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
             precedingConfirm = approvedConfirm is not null && Environment.TickCount64 - approvedConfirmAt < ApprovalWindowMs ? approvedConfirm : null;
             approvedConfirm = null;
         }
+        lastStep = Environment.TickCount64;
         try
         {
+            // Kept modifiers would turn text into shortcuts.
+            if (action is GlideAction.TypeText or GlideAction.SetText or GlideAction.Open) LetGoBecause("text was typed or an app opened");
             await Execute(action, ct);
             if (gen == generation) Delegate?.ExecutorDidFinish(action);
         }
@@ -183,17 +213,9 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
 
             case GlideAction.Drag d:
             {
-                Announce(action, $"Drag {Phrase(d.From)} to {Phrase(d.To)}");
+                Announce(action, $"Drag {Phrase(d.From)} to {Phrase(d.To)}" + (d.Slow ? " slowly" : ""));
                 RefuseElevated();
-                var (from, to) = ((await Resolve(d.From, false)).Point, (await Resolve(d.To, false)).Point);
-                using (PassThrough([from, to]))
-                {
-                    await GlideTo(from, ct);
-                    double seconds = Math.Max(0.25, glideSeconds() * 1.5);
-                    overlay.MoveAgentCursor(to, seconds);
-                    await input.Drag(to, seconds, ct);
-                    await Task.Delay(35, ct);
-                }
+                await Drag(d, ct);
                 break;
             }
 
@@ -232,9 +254,31 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
                 await PressChecked(k.Combos, ct);
                 break;
 
-            case GlideAction.Hold h: await HoldKeys(h, ct); break;
+            case GlideAction.Hold h: await HoldDown(h, ct); break;
+
+            case GlideAction.LetGo l:
+                Announce(action, action.ShortDescription);
+                if (InputController.Kept.Contains("mouse") && (l.Names.Count == 0 || l.Names.Contains("mouse"))
+                    && await LiveReader.At(WindowTools.Cursor) is { } under && RiskGate.IsTrash(under.Label))
+                {
+                    await input.Press([new KeyCombo("escape")], ct); // takes the drag back
+                    InputController.LetGo([]);
+                    throw new Failed($"not dropped on “{under.Label.TruncatedForDisplay(40)}”, which deletes things; use `drag T T` for that, so the user is asked");
+                }
+                InputController.LetGo(l.Names);
+                await Task.Delay(35, ct);
+                break;
+
+            case GlideAction.Turn t:
+                Announce(action, action.ShortDescription);
+                await PrepareKeyboard(ct); // the game has to be in front to read the mouse
+                await input.Turn(t.Dx, t.Dy, ct);
+                await Task.Delay(35, ct);
+                break;
 
             case GlideAction.Open o: await Open(o, ct); break;
+
+            case GlideAction.Remember or GlideAction.Recall or GlideAction.Reopen or GlideAction.Forget: await UseMemory(action, ct); break;
 
             case GlideAction.Wait w:
                 Announce(action, action.ShortDescription);
@@ -265,6 +309,45 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
 
     private void Announce(GlideAction a, string description) => Delegate?.ExecutorWillPerform(a, description);
 
+    // ---- Memory
+
+    private async Task UseMemory(GlideAction action, CancellationToken ct)
+    {
+        Announce(action, action.ShortDescription);
+        if (Memory is not { } memory) throw new Failed("memory isn't available here");
+        MemoryEntry Find(int n) => memory.Store.Get(n) ?? throw new Failed($"there is no memory [{n}]; use a number from <memories>");
+        void Tell(string text) { Delegate?.ExecutorDidSay(text); AddFeedback($"{text} (the user has been told)"); }
+        try
+        {
+            switch (action)
+            {
+                case GlideAction.Remember { Windows: true } r: Tell(await memory.RememberWindows(r.Text)); break;
+                case GlideAction.Remember r:
+                    memory.Store.Add(r.Text);
+                    Tell($"Remembered: {r.Text.TruncatedForDisplay(120)}");
+                    break;
+                case GlideAction.Recall r:
+                    IReadOnlyList<MemoryEntry> found = int.TryParse(r.What, out int n) && memory.Store.Get(n) is { } one ? [one] : memory.Store.Find(r.What);
+                    if (found.Count == 0) AddFeedback($"no memory matches “{r.What.TruncatedForDisplay(40)}”");
+                    foreach (var m in found.Take(4)) AddFeedback(MemoryStore.Details(m));
+                    if (found.Count > 4) AddFeedback($"{found.Count - 4} more match; use another word");
+                    break;
+                case GlideAction.Reopen r:
+                    var saved = Find(r.Number);
+                    if (saved.Windows.Count == 0) throw new Failed($"memory [{r.Number}] is a note, not windows");
+                    Tell(await memory.Reopen(saved, ct));
+                    break;
+                case GlideAction.Forget f:
+                    var old = Find(f.Number);
+                    await RequireExactApproval($"Delete the memory “{old.Title.TruncatedForDisplay(60)}”?", ct);
+                    memory.Store.Delete([old]);
+                    Tell("Deleted that memory.");
+                    break;
+            }
+        }
+        catch (System.IO.IOException e) { throw new Failed("couldn't do that: " + e.Message); }
+    }
+
     // ---- Mouse
 
     private async Task GlideTo(PointD to, CancellationToken ct)
@@ -285,6 +368,57 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
             await Task.Delay(35, ct);
         }
     }
+
+    private async Task Drag(GlideAction.Drag d, CancellationToken ct)
+    {
+        var path = new List<PointD>();
+        var stops = new[] { d.From }.Concat(d.Via).Append(d.To).ToList();
+        ResolvedElement? source = null;
+        foreach (var t in stops)
+        {
+            var r = await Resolve(t, false);
+            if (path.Count == 0) source = r.Element;
+            path.Add(r.Point);
+        }
+        double length = 0;
+        for (int i = 1; i < path.Count; i++) length += Math.Sqrt(Math.Pow(path[i].X - path[i - 1].X, 2) + Math.Pow(path[i].Y - path[i - 1].Y, 2));
+        double seconds = Math.Clamp(length / 1100, 0.35, d.Via.Count > 0 ? 8 : 1.4) * (d.Slow ? 2.2 : 1);
+        using (PassThrough(path))
+        {
+            await GlideTo(path[0], ct);
+            var before = source is null ? null : (await LiveReader.Refresh(source.Live))?.Frame;
+            var (start, end) = (Probe(path[0]), Probe(path[^1]));
+            overlay.MoveAgentCursor(path[^1], seconds + 0.3);
+            await input.Drag(path, d.Button, seconds, d.Slow, ct);
+            await Task.Delay(250, ct);
+            if (d.Button != MouseButton.Left) return;
+            // Say what it looks like; whether that is a failure is for the model to judge (a copied file stays where it was).
+            var after = source is null ? null : (await LiveReader.Refresh(source.Live))?.Frame;
+            bool stayed = before is { } b && after is { } a && b == a, same = Same(start, Probe(path[0])) && Same(end, Probe(path[^1]));
+            string retry = d.Slow ? "check with a screenshot and find another way if it didn't work" : "check, and if it didn't work drag again with `slow`";
+            if (same) AddFeedback($"nothing changed where the drag started or ended; {retry}");
+            else if (stayed) AddFeedback($"{d.From.ShortDescription} is still where it was after the drag; {retry}");
+        }
+    }
+
+    /// The pixels around a point.
+    private static int[]? Probe(PointD at)
+    {
+        try
+        {
+            const int size = 40;
+            using var bmp = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = System.Drawing.Graphics.FromImage(bmp)) g.CopyFromScreen((int)at.X - size / 2, (int)at.Y - size / 2, 0, 0, bmp.Size);
+            var data = bmp.LockBits(new(0, 0, size, size), System.Drawing.Imaging.ImageLockMode.ReadOnly, bmp.PixelFormat);
+            var pixels = new int[size * size];
+            System.Runtime.InteropServices.Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            bmp.UnlockBits(data);
+            return pixels;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or ArgumentException or System.Runtime.InteropServices.ExternalException) { return null; }
+    }
+
+    private static bool Same(int[]? a, int[]? b) => a is not null && b is not null && a.Zip(b).Count(p => p.First != p.Second) < 12;
 
     // ---- set
 
@@ -452,19 +586,52 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
         await Task.Delay(15, ct);
     }
 
-    /// Lets go at once when the task stops, you take over, or another window comes to the front.
-    private async Task HoldKeys(GlideAction.Hold action, CancellationToken ct)
+    /// Holds keys and mouse buttons for a time, or keeps them down. Lets go at once when the task stops, the user takes
+    /// over, or another window comes to the front.
+    private async Task HoldDown(GlideAction.Hold action, CancellationToken ct)
     {
-        Announce(action, action.ShortDescription);
+        Announce(action, action.At is null ? action.ShortDescription : action.ShortDescription.Replace(" on " + action.At.ShortDescription, " on " + Phrase(action.At)));
         foreach (var c in action.Combos)
             if (GuardedActions.KeyQuestion(c, FrontName()) is { } q) await RequireExactApproval(q, ct);
-        await PrepareKeyboard(ct);
+        if (action.At is null || action.Combos.Count > 0) await PrepareKeyboard(ct); else RefuseElevated();
         foreach (var c in action.Combos.Where(LiveKeyCheck.IsGuarded)) await CheckLiveKey(c.Key, ct);
-        nint window = Win32.GetForegroundWindow();
-        string? stopped = await input.Hold(action.Combos, action.Milliseconds,
-            () => paused ? "the user took over" : Win32.GetForegroundWindow() is var now && now != 0 && now != window ? "another window came to the front" : null, ct);
-        if (stopped is not null) throw new Failed($"the keys were released early because {stopped}; look again");
-        await Task.Delay(15, ct);
+        using (action.At is { } at ? await PressPlace(at, ct) : null)
+        {
+            // Without a target the model may not know what is under the pointer.
+            if (action is { Button: MouseButton.Left, At: null } && await LiveReader.At(WindowTools.Cursor) is { } under && RiskGate.RiskyLabel(under) is { } label)
+                await RequireExactApproval($"Click “{label}” in {FrontName()}?", ct);
+            ct.ThrowIfCancellationRequested();
+            if (action.Keep)
+            {
+                InputController.Keep(action);
+                await Task.Delay(35, ct); // a press on a background window brings it to the front
+                keptWindow = Win32.GetForegroundWindow();
+                keptWatch.Tick -= WatchKept;
+                keptWatch.Tick += WatchKept;
+                keptWatch.Start();
+                return;
+            }
+            nint window = Win32.GetForegroundWindow();
+            long began = Environment.TickCount64;
+            string? stopped = await input.Hold(action, () =>
+            {
+                if (paused) return "the user took over";
+                nint now = Win32.GetForegroundWindow();
+                if (now == 0 || now == window) return null;
+                if (action.Button is not null && Environment.TickCount64 - began < 300) { window = now; return null; } // the press itself brought it forward
+                return "another window came to the front";
+            }, ct);
+            if (stopped is not null) throw new Failed($"let go early because {stopped}; look again");
+            await Task.Delay(35, ct);
+        }
+    }
+
+    private async Task<IDisposable?> PressPlace(Target at, CancellationToken ct)
+    {
+        var r = await ResolveEnabled(at, ct);
+        var pass = PassThrough([r.Point]);
+        await GlideTo(r.Point, ct);
+        return pass;
     }
 
     private async Task CheckLiveKey(string key, CancellationToken ct)
@@ -649,6 +816,8 @@ internal sealed class ActionExecutor(PerceptionEngine perception, IOverlay overl
 
     private async Task Ask(string question, CancellationToken ct)
     {
+        // Nobody can answer well with Shift down, and a pressed button would let go wherever the pointer went.
+        LetGoBecause("the user was asked something");
         bool approved = Delegate is not null && await Delegate.ExecutorNeedsConfirmation(question);
         ct.ThrowIfCancellationRequested();
         if (!approved) throw new Declined(question);

@@ -17,6 +17,8 @@ internal sealed record VoiceOptions(string Language, double PauseSeconds, string
 {
     /// Empty when the microphone may only be on after a click or a shortcut.
     public IReadOnlyList<string> WakePhrases { get; init; } = [];
+    /// Words and app names to expect, the most likely first.
+    public Func<IReadOnlyList<string>> Names { get; init; } = () => [];
 }
 
 /// Turns speech into text on this PC with whisper.cpp. The program ships next to Glide.exe; its speech model is
@@ -256,10 +258,11 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
                 if (kept != cancels) return;
                 if (first.Length == 0 && mine == session) OnPartial?.Invoke("Transcribing…");
                 if (!await (preparing ??= Prepare())) { preparing = null; throw new InvalidOperationException(Status); }
-                string text = speech.Length == 0 ? "" : await Transcribe(speech);
+                var names = options().Names();
+                string text = speech.Length == 0 ? "" : await Transcribe(speech, SpokenNames.Hint(names));
                 if (kept != cancels) return;
                 if (mine == session) OnPartial?.Invoke(null);
-                text = $"{first} {text}".Trim();
+                text = SpokenNames.Fix($"{first} {text}".Trim(), names);
                 if (text.Length > 0) OnUtterance?.Invoke(text);
                 else if (reopen is not null && mine == session && !IsListening) Listen(mine, reopen);
                 if (mine == session && !IsListening) OnStopped?.Invoke();
@@ -401,7 +404,7 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
 
     /// For testing without a microphone: a 16 kHz recording goes through the same steps as live sound. `volume` makes it
     /// fainter and `hiss` adds noise (RMS, 16-bit range).
-    public static async Task<string> TranscribeFile(string path, double volume, double hiss, bool isolate, bool wake = false)
+    public static async Task<string> TranscribeFile(string path, double volume, double hiss, bool isolate, bool wake = false, string[]? names = null)
     {
         using var v = new WhisperVoice(() => new VoiceOptions("", 0.7, "base"));
         if (!await v.Prepare()) throw new InvalidOperationException(v.Status);
@@ -423,7 +426,12 @@ internal sealed class WhisperVoice(Func<VoiceOptions> options) : IVoice
             var (samples, speech, _) = chain.Process(piece);
             cut.Add(samples, speech);
             if (cut.TakeFinished() is not { } finished) continue;
-            if (!wake) { parts.Add(await v.Transcribe(finished)); continue; }
+            if (!wake)
+            {
+                string plain = await v.Transcribe(finished, SpokenNames.Hint(names ?? []));
+                parts.Add(names is null ? plain : $"{plain} => {SpokenNames.Fix(plain, names)}");
+                continue;
+            }
             string text = await v.Transcribe(finished, WakePhrases.Hint(WakePhrases.Defaults));
             parts.Add(WakePhrases.CommandAfter(text, WakePhrases.Defaults) is { } command ? $"{text} => WAKES <{command}>" : $"{text} => ignored");
         }

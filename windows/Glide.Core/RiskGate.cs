@@ -42,6 +42,8 @@ public static class RiskGate
             case GlideAction.TypeText t: return ForText(t.Text);
             case GlideAction.SetText t: return ForText(t.Text);
             case GlideAction.Key k: return ForKeys(k.Combos);
+            // A long press clicks when it is let go.
+            case GlideAction.Hold { Button: MouseButton.Left, At: { } at } h when RiskQuestionFor(new GlideAction.Click(at), screen, openedApp) is { } press: return press;
             case GlideAction.Hold h: return ForKeys(h.Combos);
             default: return null;
         }

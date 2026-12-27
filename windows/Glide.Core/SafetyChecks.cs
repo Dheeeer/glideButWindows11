@@ -114,7 +114,7 @@ public static class ElementTargetCheck
         Target?[] targets = action switch
         {
             GlideAction.Click a => [a.Target], GlideAction.Move a => [a.Target], GlideAction.SetText a => [a.Target],
-            GlideAction.Drag a => [a.From, a.To], GlideAction.Scroll a => [a.Target], _ => [],
+            GlideAction.Drag a => [a.From, .. a.Via, a.To], GlideAction.Hold a => [a.At], GlideAction.Scroll a => [a.Target], _ => [],
         };
         return targets.OfType<Target.Element>().Select(t => t.Id);
     }

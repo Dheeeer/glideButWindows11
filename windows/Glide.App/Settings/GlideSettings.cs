@@ -129,7 +129,8 @@ public sealed partial class GlideSettings
     private Shortcut? voiceHotKey;
     private string appName = DefaultName;
     private bool explainSteps = true;
-    private int savedTasks = 20;
+    private int savedTasks = 20, savedMemories = 50;
+    private bool askBeforeForgetting = true;
     private bool checkForUpdates = true;
     private string skippedVersion = "";
     private bool wakeListening, answerCountdown = true;
@@ -137,6 +138,7 @@ public sealed partial class GlideSettings
     private Shortcut? approveHotKey, declineHotKey;
     private List<string> wakePhrases = [.. Glide.App.Voice.WakePhrases.Defaults];
     private readonly HashSet<string> hiddenProviders = [];
+    private List<string> voiceWords = [];
     private BarAnchor barAnchor = BarAnchor.Center;
     private readonly Dictionary<string, string> baseUrls = [], imageModes = [], providerModels = [];
 
@@ -198,6 +200,10 @@ public sealed partial class GlideSettings
     public bool ExplainSteps { get => explainSteps; set => Set(ref explainSteps, value); }
     /// How many tasks' thought processes are kept.
     public int SavedTasks { get => savedTasks; set => Set(ref savedTasks, Math.Clamp(value, 1, 500)); }
+    /// How many memories are kept, not counting pinned ones.
+    public int SavedMemories { get => savedMemories; set => Set(ref savedMemories, Math.Clamp(value, 1, 500)); }
+    /// Ask before old memories are deleted automatically.
+    public bool AskBeforeForgetting { get => askBeforeForgetting; set => Set(ref askBeforeForgetting, value); }
     /// Look for a new version at every start.
     public bool CheckForUpdates { get => checkForUpdates; set => Set(ref checkForUpdates, value); }
     public string SkippedVersion { get => skippedVersion; set => Set(ref skippedVersion, value); }
@@ -216,6 +222,19 @@ public sealed partial class GlideSettings
     }
     private static List<string> CleanPhrases(IEnumerable<string> phrases) =>
         [.. phrases.Select(p => p.Trim()).Where(p => p.Any(char.IsLetterOrDigit) && p.Length <= Glide.App.Voice.WakePhrases.MaxLength).Distinct(StringComparer.OrdinalIgnoreCase).Take(Glide.App.Voice.WakePhrases.Max)];
+
+    /// Names and other words the speech model should know.
+    public IReadOnlyList<string> VoiceWords
+    {
+        get => voiceWords;
+        set
+        {
+            List<string> clean = [.. value.Select(w => w.Trim()).Where(w => w.Any(char.IsLetterOrDigit) && w.Length <= Glide.App.Voice.SpokenNames.MaxLength).Distinct(StringComparer.OrdinalIgnoreCase).Take(Glide.App.Voice.SpokenNames.Max)];
+            if (clean.SequenceEqual(voiceWords)) return;
+            voiceWords = clean;
+            Commit();
+        }
+    }
 
     /// Wait a moment after a question was answered with the mouse, so you can let go of it.
     public bool AnswerCountdown { get => answerCountdown; set => Set(ref answerCountdown, value); }
@@ -467,11 +486,14 @@ public sealed partial class GlideSettings
         skippedVersion = Value("skippedVersion", skippedVersion);
         wakeListening = Value("wakeListening", wakeListening);
         if (Strings("wakePhrases") is { } phrases) wakePhrases = CleanPhrases(phrases);
+        voiceWords = Strings("voiceWords") ?? [];
         answerCountdown = Value("answerCountdown", answerCountdown);
         if (Value("answerCountdownSeconds", 0) is >= 1 and <= 10 and var seconds) answerCountdownSeconds = seconds;
         approveHotKey = Shortcut.Parse(Value("approveHotKey", ""));
         declineHotKey = Shortcut.Parse(Value("declineHotKey", ""));
         hiddenProviders.UnionWith(Strings("hiddenProviders") ?? []);
+        askBeforeForgetting = Value("askBeforeForgetting", askBeforeForgetting);
+        if (Value("savedMemories", 0) is > 0 and <= 500 and var memories) savedMemories = memories;
         if (Value("savedTasks", 0) is > 0 and <= 500 and var kept) savedTasks = kept;
         if (Value("appName", "").Trim() is { Length: > 0 and <= 30 } name) appName = name;
         Map("providerBaseURLs", baseUrls);
@@ -492,8 +514,8 @@ public sealed partial class GlideSettings
             ["afterCommand"] = afterCommand.ToString(), ["voiceIsolation"] = voiceIsolation, ["automaticVolume"] = automaticVolume,
             ["speakReplies"] = speakReplies, ["hotKey"] = hotKey.ToString(), ["voiceHotKey"] = voiceHotKey?.ToString() ?? "", ["keepDrawings"] = keepDrawings,
             ["pauseOnUserInput"] = pauseOnUserInput, ["instantCommands"] = instantCommands, ["hideFromScreenCapture"] = hideFromScreenCapture,
-            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName, ["explainSteps"] = explainSteps, ["savedTasks"] = savedTasks, ["checkForUpdates"] = checkForUpdates, ["skippedVersion"] = skippedVersion,
-            ["wakeListening"] = wakeListening, ["wakePhrases"] = List(wakePhrases), ["answerCountdown"] = answerCountdown, ["answerCountdownSeconds"] = answerCountdownSeconds,
+            ["hasCompletedSetup"] = hasCompletedSetup, ["barAnchor"] = barAnchor.ToString(), ["appName"] = appName, ["explainSteps"] = explainSteps, ["savedTasks"] = savedTasks, ["savedMemories"] = savedMemories, ["askBeforeForgetting"] = askBeforeForgetting, ["checkForUpdates"] = checkForUpdates, ["skippedVersion"] = skippedVersion,
+            ["wakeListening"] = wakeListening, ["wakePhrases"] = List(wakePhrases), ["voiceWords"] = List(voiceWords), ["answerCountdown"] = answerCountdown, ["answerCountdownSeconds"] = answerCountdownSeconds,
             ["approveHotKey"] = approveHotKey?.ToString() ?? "", ["declineHotKey"] = declineHotKey?.ToString() ?? "", ["hiddenProviders"] = List(hiddenProviders.Order()),
             ["providerBaseURLs"] = Object(baseUrls), ["providerImageModes"] = Object(imageModes), ["providerModels"] = Object(providerModels),
         };

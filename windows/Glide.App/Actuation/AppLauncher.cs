@@ -17,6 +17,9 @@ internal sealed partial class AppLauncher
     private List<StartApp> apps = [];
     private Task? loading;
 
+    /// Installed apps, as the Start menu calls them.
+    public IEnumerable<string> Names => apps.Select(a => a.Name);
+
     /// Reads the Start menu's app list (desktop and Store apps) in the background.
     public Task Prewarm() => loading ??= Load();
 

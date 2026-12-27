@@ -85,9 +85,21 @@ public static class ActionParser
 
             case "drag" or "dragto":
                 const string twoTargets = "drag needs two targets: drag #3 #9";
-                if (c.Target() is not { } from) return Bad(line, twoTargets);
-                c.Skip("to", "->", "→");
-                return c.Target() is { } to ? Act(new GlideAction.Drag(from, to)) : Bad(line, twoTargets);
+                var stops = new List<Target>();
+                MouseButton dragButton = MouseButton.Left;
+                bool slow = false;
+                while (!c.IsAtEnd)
+                {
+                    if (c.Target() is { } stop) { stops.Add(stop); continue; }
+                    switch (CommandWord(c.Next()!))
+                    {
+                        case "slow" or "slowly" or "slower": slow = true; break;
+                        case "right" or "rightmouse": dragButton = MouseButton.Right; break;
+                        case "middle" or "middlemouse": dragButton = MouseButton.Middle; break;
+                    }
+                }
+                return stops.Count < 2 ? Bad(line, twoTargets)
+                    : Act(new GlideAction.Drag(stops[0], stops[^1]) { Via = stops.Count > 2 ? stops[1..^1] : [], Button = dragButton, Slow = slow });
 
             case "scroll" or "swipe":
                 return ParseScroll(c);
@@ -111,7 +123,14 @@ public static class ActionParser
             case "key" or "keys" or "press" or "hotkey" or "shortcut" or "keypress" or "keystroke":
                 return ParseKeys(c, line);
             case "hold" or "holdkey" or "hold_key":
-                return ParseHold(c, line, char.IsUpper(first.Text[0]));
+                return ParseHold(c, line, char.IsUpper(first.Text[0]), false);
+            case "down" or "keydown" or "key_down" or "mousedown" or "mouse_down" or "keep":
+                if (command.StartsWith("mouse", StringComparison.Ordinal)) c = MouseFirst(c, line, tokens);
+                return ParseHold(c, line, char.IsUpper(first.Text[0]) || command == "keep", true);
+            case "up" or "keyup" or "key_up" or "mouseup" or "mouse_up" or "release" or "letgo":
+                return ParseLetGo(command.StartsWith("mouse", StringComparison.Ordinal) ? MouseFirst(c, line, tokens) : c, line, char.IsUpper(first.Text[0]) || command == "release");
+            case "turn" or "aim" or "lookaround":
+                return ParseTurn(c, line, c.Peek()?.Text is not { Length: > 0 } way || !(way.ToLowerInvariant() is "left" or "right" or "up" or "down" || way[0] == '-' || char.IsDigit(way[0])));
 
             case "open" or "launch" or "goto" or "go" or "navigate" or "visit" or "activate":
             {
@@ -159,6 +178,27 @@ public static class ActionParser
 
             case "confirm" or "ask" or "approve" or "askuser" or "ask_user":
                 return Act(new GlideAction.Confirm(c.RestAsString() is { Length: > 0 } q ? q : "Continue?"));
+
+            case "remember" or "memorize":
+            {
+                if (c.Peek() is { Quoted: false } w && w.Text.ToLowerInvariant().Trim('.', ',') is "windows" or "window")
+                {
+                    c.Next();
+                    return Act(new GlideAction.Remember(c.RestAsString() ?? "", true));
+                }
+                if (c.Peek() is not { Quoted: true }) return char.IsUpper(first.Text[0]) ? new ParseResult.Prose(line) : Bad(line, "remember needs a note in quotes, or windows: remember \"Sam likes tea\", remember windows");
+                var (text, unterminated) = c.RestAsStringChecked();
+                return unterminated ? Bad(line, "unterminated quote: nothing was remembered; close the quote and use \\n for line breaks") : string.IsNullOrWhiteSpace(text) ? Bad(line, "remember needs a note in quotes") : Act(new GlideAction.Remember(text));
+            }
+            case "recall":
+                return c.RestAsString() is { Length: > 0 } sought ? Act(new GlideAction.Recall(sought.Trim('[', ']', '#', ' '))) : Bad(line, "recall needs a number or a word: recall 3, recall \"jobs\"");
+            case "reopen" or "forget":
+            {
+                string? rest = c.Peek()?.Text.Trim('[', ']', '#', '.', ',');
+                if (rest?.ToLowerInvariant() is "memory" or "windows") { c.Next(); rest = c.Peek()?.Text.Trim('[', ']', '#', '.', ','); }
+                if (int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out int number)) return Act(command == "forget" ? new GlideAction.Forget(number) : new GlideAction.Reopen(number));
+                return char.IsUpper(first.Text[0]) ? new ParseResult.Prose(line) : Bad(line, $"{command} needs the number of a memory: {command} 3");
+            }
 
             case "done" or "finish" or "finished" or "complete" or "completed" or "end" or "stop" or "exit":
                 return Act(new GlideAction.Done());
@@ -242,34 +282,129 @@ public static class ActionParser
         return Act(new GlideAction.Scroll(target, dx, dy));
     }
 
-    /// `hold w 2000`, `hold shift+w+space 1.5s`, `hold w for 2 seconds`
-    private static ParseResult ParseHold(ArgCursor c, string line, bool sentence)
+    /// `mousedown right` is `down rightmouse`.
+    private static ArgCursor MouseFirst(ArgCursor c, string line, List<Token> tokens)
     {
+        string? which = c.Peek()?.Text.ToLowerInvariant();
+        bool named = which is "left" or "right" or "middle";
+        return new ArgCursor(line, [.. Tokenize(which is "right" or "middle" ? which + "mouse" : "mouse"), .. tokens.Skip(named ? 2 : 1)], 0);
+    }
+
+    /// "mouse", "rightmouse", "left mouse button". Alone, "left" and "right" are the arrow keys.
+    private static MouseButton? MouseButtonNamed(ArgCursor c)
+    {
+        string? word = c.Peek()?.Text.ToLowerInvariant().Trim(',');
+        MouseButton? b = word switch
+        {
+            "mouse" or "leftmouse" or "left-mouse" or "left_mouse" or "lmb" or "mouse1" or "leftclick" or "left-click" or "click" => MouseButton.Left,
+            "rightmouse" or "right-mouse" or "right_mouse" or "rmb" or "mouse2" or "rightclick" or "right-click" => MouseButton.Right,
+            "middlemouse" or "middle-mouse" or "middle_mouse" or "mmb" or "mouse3" => MouseButton.Middle,
+            _ => null,
+        };
+        if (b is null && word is "left" or "right" or "middle" && c.Peek(1)?.Text.ToLowerInvariant().Trim(',') is "mouse" or "button" or "click" or "mousebutton")
+        {
+            c.Next();
+            b = word switch { "right" => MouseButton.Right, "middle" => MouseButton.Middle, _ => MouseButton.Left };
+        }
+        if (b is null) return null;
+        c.Next();
+        c.Skip("mouse", "button", "at", "on");
+        return b;
+    }
+
+    /// `up shift`, `up w mouse`, `up all`, `release everything`
+    private static ParseResult ParseLetGo(ArgCursor c, string line, bool sentence)
+    {
+        var names = new List<string>();
+        void Add(string n) { if (!names.Contains(n)) names.Add(n); }
+        while (c.Peek() is { } tok)
+        {
+            if (MouseButtonNamed(c) is { } b) { Add(GlideAction.Hold.NameOf(b)); continue; }
+            c.Next();
+            string t = tok.Text.TrimEnd(',', '.').ToLowerInvariant();
+            if (t is "all" or "everything" or "keys") return Act(new GlideAction.LetGo([]));
+            if (t is "" or "and" or "the" or "key" or "of") continue;
+            foreach (string part in t.Split('+', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (part == "mouse") Add("mouse");
+                else if (part is "rightmouse" or "middlemouse") Add(part);
+                else if (KeyCodes.ModifierNamed(part) is { } m) Add(GlideAction.Hold.NameOf(m));
+                else if (KeyCodes.CanonicalKey(part) is { } key) Add(key);
+                else return sentence ? new ParseResult.Prose(line) : Bad(line, $"up can't release \"{part}\"; use up shift, up w, up mouse or up all");
+            }
+        }
+        return Act(new GlideAction.LetGo(names));
+    }
+
+    /// `turn right 300`, `turn left 200 up 50`, `turn -200 50`
+    private static ParseResult ParseTurn(ArgCursor c, string line, bool sentence)
+    {
+        int dx = 0, dy = 0;
+        string? direction = null;
+        var plain = new List<int>();
+        while (c.Next() is { } tok)
+        {
+            foreach (string w in tok.Text.ToLowerInvariant().Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (w is "left" or "right" or "up" or "down") { if (direction is not null) Go(direction, 200); direction = w; }
+                else if (double.TryParse(w, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double n) && Math.Abs(n) < 1e6)
+                {
+                    if (direction is null) plain.Add((int)n);
+                    else { Go(direction, Math.Abs((int)n)); direction = null; }
+                }
+                else if (w is not ("and" or "by" or "the" or "view" or "camera" or "a" or "bit"))
+                    return sentence ? new ParseResult.Prose(line) : Bad(line, "turn needs a direction and a distance: turn right 300, or turn left 200 up 50");
+            }
+        }
+        if (direction is not null) Go(direction, 200);
+        if (dx == 0 && dy == 0 && plain.Count > 0) (dx, dy) = (plain[0], plain.Count > 1 ? plain[1] : 0);
+        if (dx == 0 && dy == 0) return Bad(line, "turn needs a direction and a distance: turn right 300, or turn left 200 up 50");
+        return Act(new GlideAction.Turn(Math.Clamp(dx, -GlideAction.Turn.Max, GlideAction.Turn.Max), Math.Clamp(dy, -GlideAction.Turn.Max, GlideAction.Turn.Max)));
+
+        void Go(string d, int by)
+        {
+            switch (d) { case "left": dx -= by; break; case "right": dx += by; break; case "up": dy -= by; break; default: dy += by; break; }
+        }
+    }
+
+    /// `hold w 2000`, `hold shift+w+space 1.5s`, `hold w for 2 seconds`, `hold mouse #4 1000`, `hold w+mouse 2000`.
+    /// With keep: `down shift`, `down mouse`.
+    private static ParseResult ParseHold(ArgCursor c, string line, bool sentence, bool keep)
+    {
+        MouseButton? button = null;
+        Target? at = null;
         var mods = new List<KeyModifier>();
         var keys = new List<string>();
         int? ms = null;
         while (c.Peek() is { } tok)
         {
+            if (button is not null && at is null && c.Target() is { } target) { at = target; continue; }
             // The first token is always a key, so `hold 1 500` holds the 1 key.
-            if (keys.Count + mods.Count > 0 && c.Duration() is { } d) { ms = d; break; }
+            if (keys.Count + mods.Count > 0 || button is not null)
+                if (c.Duration() is { } d) { ms ??= d; continue; }
+            if (MouseButtonNamed(c) is { } b) { button = b; continue; }
             c.Next();
             string t = tok.Text.TrimEnd(',');
-            if (t.Length == 0 || (t.ToLowerInvariant() is "for" or "and" or "key" or "keys" or "the")) continue;
+            // `keep shift down`
+            if (keep && keys.Count + mods.Count > 0 && t.Equals("down", StringComparison.OrdinalIgnoreCase)) continue;
+            if (t.Length == 0 || (t.ToLowerInvariant() is "for" or "and" or "key" or "keys" or "the" or "at" or "on")) continue;
             foreach (string part in t.Split('+', StringSplitOptions.RemoveEmptyEntries))
             {
-                if (KeyCodes.ModifierNamed(part) is { } m)
+                if (part.ToLowerInvariant() is "mouse" or "leftmouse" or "lmb") button = MouseButton.Left;
+                else if (part.ToLowerInvariant() is "rightmouse" or "rmb") button = MouseButton.Right;
+                else if (KeyCodes.ModifierNamed(part) is { } m)
                 {
                     if (m == KeyModifier.Win) return Bad(line, "the Windows key can't be held; use key win+…");
                     if (!mods.Contains(m)) mods.Add(m);
                 }
                 else if (KeyCodes.CanonicalKey(part) is { } key) { if (!keys.Contains(key)) keys.Add(key); }
                 else return sentence ? new ParseResult.Prose(line) // "Hold on, I'll check."
-                    : Bad(line, $"hold can't hold \"{part}\"; it holds keyboard keys: hold w 2000 or hold ctrl+w+space 1500");
+                    : Bad(line, $"can't hold \"{part}\"; use keys or mouse: hold w 2000, hold ctrl+w+space 1500, hold mouse #4 1000, down shift");
             }
         }
-        if (keys.Count + mods.Count == 0) return Bad(line, "hold needs a key and a time in milliseconds: hold w 2000");
-        List<KeyCombo> combos = keys.Count == 0 ? [new KeyCombo(mods, "")] : [.. keys.Select(k => new KeyCombo(mods, k))];
-        return Act(new GlideAction.Hold(combos, Math.Clamp(ms ?? 1000, 50, GlideAction.Hold.Max)));
+        if (keys.Count + mods.Count == 0 && button is null) return Bad(line, keep ? "down needs a key or mouse: down shift" : "hold needs a key and a time in milliseconds: hold w 2000");
+        List<KeyCombo> combos = keys.Count == 0 ? mods.Count == 0 ? [] : [new KeyCombo(mods, "")] : [.. keys.Select(k => new KeyCombo(mods, k))];
+        return Act(new GlideAction.Hold(combos, keep ? 0 : Math.Clamp(ms ?? 1000, 50, GlideAction.Hold.Max)) { Button = button, At = at, Keep = keep });
     }
 
     private static ParseResult ParseKeys(ArgCursor c, string line)

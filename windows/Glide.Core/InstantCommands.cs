@@ -29,6 +29,7 @@ public static class InstantCommands
         if (TabShortcuts.TryGetValue(text, out combo)) return IsApp(frontmostAppId, KnownApps.TabbedAppIds) ? [Press(combo)] : null;
         if (BrowserShortcuts.TryGetValue(text, out combo)) return IsApp(frontmostAppId, KnownApps.BrowserAppIds) ? [Press(combo)] : null;
         if (RepeatScroll(text, lastScroll, now ?? DateTime.UtcNow) is { } repeated) return [repeated];
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^remember (?:(?:what|which|all|the|my|all my|all the) )?(?:open )?windows(?: that)?(?: (?:i have|i ve|i've|are|i got))?(?: currently| right now)?(?: open| opened)?(?: right now| now)?$")) return [new GlideAction.Remember("", true)];
         if (Scroll(text) is { } scroll) return [scroll];
         if (Open(text, instruction) is { } open) return [open];
         return null;

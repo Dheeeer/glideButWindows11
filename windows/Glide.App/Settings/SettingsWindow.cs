@@ -490,6 +490,7 @@ public sealed class SettingsWindow : Window
         AutomationProperties.SetName(waiting, "Wake phrase status");
         Row(body, "", Check("Listen for wake phrases", settings.WakeListening, v => settings.WakeListening = v));
         Row(body, "Wake phrases", Stack(PhraseList(), waiting));
+        Row(body, "Words to know", WordList());
         Row(body, "", Check("Speak replies", settings.SpeakReplies, v => settings.SpeakReplies = v));
         if (voiceStatus is null) return;
         var status = Note(voiceStatus());
@@ -502,40 +503,51 @@ public sealed class SettingsWindow : Window
         cleanups.Add(timer.Stop);
     }
 
-    /// The phrases, each with a button to remove it, and a box to add one.
-    private UIElement PhraseList()
+    private UIElement PhraseList() => EditableList("wake phrase", Glide.App.Voice.WakePhrases.Max, Glide.App.Voice.WakePhrases.MaxLength, () => settings.WakePhrases, v => settings.WakePhrases = v,
+        "No phrases, so nothing can wake it. Add one below.", p => p.Count(char.IsLetterOrDigit) < 6 ? "Added. It is short, so other words may wake Wlide by mistake." : "",
+        Button("Reset phrases", "Reset wake phrases", () => settings.WakePhrases = Glide.App.Voice.WakePhrases.Defaults));
+
+    private UIElement WordList() => EditableList("word", Glide.App.Voice.SpokenNames.Max, Glide.App.Voice.SpokenNames.MaxLength, () => settings.VoiceWords, v => settings.VoiceWords = v,
+        "Your apps are known already. Add names of games, people or places.", _ => "", null);
+
+    /// Entries, each with a button to remove it, and a box to add one.
+    private UIElement EditableList(string what, int max, int maxLength, Func<IReadOnlyList<string>> get, Action<IReadOnlyList<string>> set, string empty, Func<string, string> remark, Button? reset)
     {
         var list = new StackPanel();
         var problem = Note("");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
-        var box = Named(new TextBox { MaxLength = Glide.App.Voice.WakePhrases.MaxLength }, "New wake phrase");
+        var box = Named(new TextBox { MaxLength = maxLength }, "New " + what);
         void Show()
         {
             list.Children.Clear();
-            foreach (string phrase in settings.WakePhrases)
+            foreach (string entry in get())
             {
-                var remove = Button("Remove", "Remove " + phrase, () => { settings.WakePhrases = [.. settings.WakePhrases.Where(p => p != phrase)]; problem.Text = ""; Show(); });
-                list.Children.Add(WithButton(new TextBlock { Text = phrase, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, remove));
+                var remove = Button("Remove", "Remove " + entry, () => { set([.. get().Where(p => p != entry)]); problem.Text = ""; Show(); });
+                list.Children.Add(WithButton(new TextBlock { Text = entry, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, remove));
             }
-            if (settings.WakePhrases.Count == 0) list.Children.Add(Note("No phrases, so nothing can wake it. Add one below."));
+            if (get().Count == 0) list.Children.Add(Note(empty));
         }
         void Add()
         {
-            string phrase = box.Text.Trim();
-            if (phrase.Length == 0) return;
-            if (!phrase.Any(char.IsLetterOrDigit)) { problem.Text = "Use at least one word."; return; }
-            if (settings.WakePhrases.Contains(phrase, StringComparer.OrdinalIgnoreCase)) { problem.Text = "That phrase is already in the list."; return; }
-            if (settings.WakePhrases.Count >= Glide.App.Voice.WakePhrases.Max) { problem.Text = $"{Glide.App.Voice.WakePhrases.Max} phrases is the most. Remove one first."; return; }
-            settings.WakePhrases = [.. settings.WakePhrases, phrase];
-            problem.Text = phrase.Count(char.IsLetterOrDigit) < 6 ? "Added. It is short, so other words may wake Wlide by mistake." : "";
-            problem.Text = Brand.T(problem.Text);
+            string entry = box.Text.Trim();
+            if (entry.Length == 0) return;
+            if (!entry.Any(char.IsLetterOrDigit)) { problem.Text = "Use at least one word."; return; }
+            if (get().Contains(entry, StringComparer.OrdinalIgnoreCase)) { problem.Text = "That is already in the list."; return; }
+            if (get().Count >= max) { problem.Text = $"{max} is the most. Remove one first."; return; }
+            set([.. get(), entry]);
+            problem.Text = Brand.T(remark(entry));
             box.Clear();
             Show();
         }
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) Add(); };
-        var reset = Button("Reset phrases", "Reset wake phrases", () => { settings.WakePhrases = Glide.App.Voice.WakePhrases.Defaults; problem.Text = ""; Show(); });
         Show();
-        return Stack(list, WithButton(box, Button("Add", "Add wake phrase", Add)), problem, reset);
+        var parts = new List<UIElement> { list, WithButton(box, Button("Add", "Add " + what, Add)), problem };
+        if (reset is not null)
+        {
+            reset.Click += (_, _) => { problem.Text = ""; Show(); };
+            parts.Add(reset);
+        }
+        return Stack([.. parts]);
     }
 
     /// A meter that shows whether the microphone hears you, with the settings above applied live.
@@ -580,6 +592,9 @@ public sealed class SettingsWindow : Window
         body.Children.Add(Header("Thought process"));
         Row(body, "", Check("Explain each step", settings.ExplainSteps, v => settings.ExplainSteps = v));
         Row(body, "Tasks to keep", Slide("Tasks to keep", 5, 200, 5, settings.SavedTasks, v => $"{v:0}", v => settings.SavedTasks = (int)v));
+        body.Children.Add(Header("Memory"));
+        Row(body, "Memories to keep", Slide("Memories to keep", 5, 200, 5, settings.SavedMemories, v => $"{v:0}", v => settings.SavedMemories = (int)v));
+        Row(body, "", Check("Ask before deleting old memories", settings.AskBeforeForgetting, v => settings.AskBeforeForgetting = v));
     }
 
     private void BuildName(Panel body)

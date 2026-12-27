@@ -46,7 +46,7 @@ public static class WakePhrases
         => said == wanted || Distance(said, wanted) <= (wanted.Length <= 3 ? 0 : wanted.Length <= 7 ? 1 : 2);
 
     /// Roughly how a word sounds: "Wlide", "wlyde" and "wlied" all become "wlit".
-    private static string Sound(string word)
+    internal static string Sound(string word)
     {
         string w = word.ToLowerInvariant().Replace("'", "").Replace("’", "");
         // Everyday words the speech model gets right: they only match themselves.
@@ -63,7 +63,7 @@ public static class WakePhrases
     private static bool Vowel(char c) => "aeiou".Contains(c);
 
     /// Edits between two words. Neighbours swapping places count once; a vowel for a consonant counts twice.
-    private static int Distance(string a, string b)
+    internal static int Distance(string a, string b)
     {
         var d = new int[a.Length + 1, b.Length + 1];
         for (int i = 0; i <= a.Length; i++) d[i, 0] = i;

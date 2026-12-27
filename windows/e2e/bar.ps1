@@ -168,12 +168,22 @@ $p = Start-Process $Glide -ArgumentList "--transcribe `"$Out\jfk.wav`" --volume 
 $text = Get-Content -Raw "$Out\voice.txt"; Write-Host "noise only: $text"
 Expect "noise alone gives no text" ($text.Trim() -eq "TEXT")
 
-# Wake phrases, said by Windows' own voices.
 function Say-File($text, $file) { powershell.exe -NoProfile -Command "Add-Type -AssemblyName System.Speech; `$v = New-Object System.Speech.Synthesis.SpeechSynthesizer; `$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo 16000, 'Sixteen', 'Mono'; `$v.SetOutputToWaveFile('$file', `$f); `$v.Speak('$text'); `$v.Dispose()" }
-function Heard($file, $more) {
-  $p = Start-Process $Glide -ArgumentList "--transcribe `"$file`" --wake $more" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
+function Heard($file, $more, $wake = $true) {
+  $p = Start-Process $Glide -ArgumentList "--transcribe `"$file`" $(if ($wake) { "--wake" }) $more" -PassThru -RedirectStandardOutput "$Out\voice.txt"; $null = $p.Handle; $p.WaitForExit(240000) | Out-Null
   (Get-Content -Raw "$Out\voice.txt").Trim()
 }
+
+# Names of apps, said aloud.
+$names = "Discord,Minecraft,Minecraft Launcher,Spotify,Roblox,Steam,Notepad,Google Chrome,OBS Studio,File Explorer,Settings,Calculator,Paint,Valorant,Fortnite,Visual Studio Code"
+$k = 0
+foreach ($c in @(@("Open discord", "Discord"), @("Open minecraft", "Minecraft"), @("Switch to spotify", "Spotify"), @("Close roblox please", "Roblox"), @("Open valorant", "Valorant"), @("Launch fortnite", "Fortnite"), @("Open the file on my desktop", "file on my desktop"), @("Write a letter to my friend", "letter to my friend"))) {
+  $f = "$Out\name$((++$k)).wav"; Say-File $c[0] $f
+  $text = Heard $f "--names `"$names`"" $false; $bare = Heard $f "" $false; Write-Host "HEARD '$($c[0])' $text (without the names: $bare)"
+  Expect "hears: $($c[0])" ($text -match "=> .*$($c[1])")
+}
+
+# Wake phrases, said by Windows' own voices.
 $n = 0
 foreach ($c in @(@("Hey wuh lide", "WAKES <>"), @("Hey woo lide", "WAKES <>"), @("Okay glide", "WAKES <>"), @("Hey wuh lide, open the calculator", "WAKES <open the calculator"), @("Okay wuh lide, what time is it", "WAKES <what time is it"),
                  @("Hey, what are you doing today?", ""), @("Okay, let us go to the store now", ""), @("Hey wait, I like that one", ""), @("Hey, why not", ""), @("Okay, why did he do that", ""), @("Hey, will you be there", ""), @("Okay, well I''d say yes to that", ""), @("Hey, white is a nice color", ""), @("Okay, wild idea", ""))) {
@@ -183,4 +193,21 @@ foreach ($c in @(@("Hey wuh lide", "WAKES <>"), @("Hey woo lide", "WAKES <>"), @
 }
 $text = Heard "$Out\jfk.wav" ""; Write-Host "speech: $text"; Expect "other speech doesn't wake it" ($text -notmatch "WAKES")
 $text = Heard "$Out\jfk.wav" "--volume 0 --hiss 60"; Write-Host "noise: $text"; Expect "noise doesn't wake it" ($text -notmatch "WAKES")
+
+# The memory window, and the question before old memories go.
+Get-Process Wlide -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+$mem = "$env:LOCALAPPDATA\Wlide\Memory"; Remove-Item "$mem\*" -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $mem | Out-Null
+1..3 | ForEach-Object { @{ Number = $_; Created = (Get-Date).AddDays($_ - 9).ToString("o"); Title = "Old note $_"; Text = "Old note $_" } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM "$mem\$_.json" }
+(Get-Content -Raw "$PSScriptRoot\settings.json") -replace '^\{', '{"savedMemories": 2, ' | Set-Content $cfg
+$app = Start-Process $Glide -PassThru; Start-Sleep 5
+[Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1
+[Keys]::Text("remember my open windows"); [Keys]::Press(0x0D); Start-Sleep 5; Shot "ui-bforget"
+Expect "old memories are only deleted after asking" (($null -ne (Find "Delete these 2 old memories?")) -and (Test-Path "$mem\1.json"))
+Click-On "Pin Old note 1"; Click-On "Delete"
+Expect "a pinned one stays, the other goes" ((Test-Path "$mem\1.json") -and -not (Test-Path "$mem\2.json") -and (Test-Path "$mem\3.json") -and (Test-Path "$mem\4.json"))
+Expect "the pin is saved" ((Get-Content -Raw "$mem\1.json") -match '"Pinned": true')
+[Keys]::Press(0x11, 0x12, 0x47); Start-Sleep 1; Click-On "Open memory"; Start-Sleep 1; Shot "ui-bmemory"
+Expect "the memory window shows the space used" ($null -ne (Find "Space used"))
+Stop-Process $app -Force
+Expect "no errors after the memory test" (-not (Select-String -Path "$env:LOCALAPPDATA\Wlide\wlide.log" -Pattern "Unhandled|Unexplained" -Quiet))
 exit $failed

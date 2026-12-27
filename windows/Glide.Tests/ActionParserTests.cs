@@ -57,6 +57,48 @@ public sealed class ActionParserTests
         Invalid("click #-1", "target");
     }
 
+    [Test] public void MouseHoldsDragsTurnsAndKeptKeys()
+    {
+        GlideAction Mouse(int ms, MouseButton b = MouseButton.Left, Target? at = null, params KeyCombo[] c) => new GlideAction.Hold(c, ms) { Button = b, At = at };
+        Is("hold mouse 2000", Mouse(2000));
+        Is("hold left mouse 2000", Mouse(2000));
+        Is("hold left 2000", new GlideAction.Hold([K("left")], 2000));
+        Is("hold rightmouse 800", Mouse(800, MouseButton.Right));
+        Is("hold right mouse button for 2 seconds", Mouse(2000, MouseButton.Right));
+        Is("hold mouse #4 1000", Mouse(1000, at: El(4)));
+        Is("hold mouse at 640,400 1000", Mouse(1000, at: Pt(640, 400)));
+        Is("hold w+mouse 1500", Mouse(1500, c: K("w")));
+        Is("hold shift+w mouse 1500", Mouse(1500, c: K("w", Shift)));
+        Is("hold mouse", Mouse(1000));
+        Is("down shift", new GlideAction.Hold([K("", Shift)], 0) { Keep = true });
+        Is("keep shift down", new GlideAction.Hold([K("", Shift)], 0) { Keep = true });
+        Is("down shift+w", new GlideAction.Hold([K("w", Shift)], 0) { Keep = true });
+        Is("down mouse", new GlideAction.Hold([], 0) { Button = MouseButton.Left, Keep = true });
+        Is("mousedown", new GlideAction.Hold([], 0) { Button = MouseButton.Left, Keep = true });
+        Is("mousedown right", new GlideAction.Hold([], 0) { Button = MouseButton.Right, Keep = true });
+        Is("up shift", new GlideAction.LetGo(["shift"]));
+        Is("up shift+w mouse", new GlideAction.LetGo(["shift", "w", "mouse"]));
+        Is("up right mouse", new GlideAction.LetGo(["rightmouse"]));
+        Is("mouseup", new GlideAction.LetGo(["mouse"]));
+        Is("up all", new GlideAction.LetGo([]));
+        Is("up", new GlideAction.LetGo([]));
+        Is("turn right 300", new GlideAction.Turn(300, 0));
+        Is("turn left 200 up 50", new GlideAction.Turn(-200, -50));
+        Is("turn -200 50", new GlideAction.Turn(-200, 50));
+        Is("turn right 99999", new GlideAction.Turn(4000, 0));
+        Is("drag #1 #2 slow", new GlideAction.Drag(El(1), El(2)) { Slow = true });
+        Is("drag 10,10 20,20 30,10 right", new GlideAction.Drag(Pt(10, 10), Pt(30, 10)) { Via = [Pt(20, 20)], Button = MouseButton.Right });
+        Prose("Keep going until the page loads.");
+        Prose("Turn on dark mode in Settings.");
+        Prose("Up next is the second file.");
+        Invalid("down win", "Windows key");
+        Check.Equal("Keep Shift down", new GlideAction.Hold([K("", Shift)], 0) { Keep = true }.ShortDescription);
+        Check.Equal("Hold W and the left mouse button for 1.5 s", Mouse(1500, c: K("w")).ShortDescription);
+        Check.Equal("Let go of Shift, the left mouse button", new GlideAction.LetGo(["shift", "mouse"]).ShortDescription);
+        Check.Equal("Turn left 200 and up 50", new GlideAction.Turn(-200, -50).ShortDescription);
+        Check.Equal("Drag #1 → 5,5 → #2 slowly", new GlideAction.Drag(El(1), El(2)) { Via = [Pt(5, 5)], Slow = true }.ShortDescription);
+    }
+
     [Test] public void HoldTakesKeysAndATime()
     {
         GlideAction Hold(int ms, params KeyCombo[] c) => new GlideAction.Hold(c, ms);
@@ -69,7 +111,7 @@ public sealed class ActionParserTests
         Is("hold w", Hold(1000, K("w")));
         Is("hold w 99999", Hold(10_000, K("w")));
         Invalid("hold", "needs a key");
-        Invalid("hold leftmouse 500", "keyboard keys");
+        Invalid("hold foo 500", "use keys or mouse");
         Invalid("hold win+l 500", "Windows key");
         Prose("Hold on, I will check.");
         Check.Equal("Hold Ctrl+W+Space for 1.5 s", Hold(1500, K("w", Ctrl), K("space", Ctrl)).ShortDescription);

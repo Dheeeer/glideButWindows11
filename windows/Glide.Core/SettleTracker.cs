@@ -89,7 +89,7 @@ public sealed class SettleTracker
     /// usually don't, and waiting for them would only delay the next turn.
     public static bool ExpectsVisibleChange(IReadOnlyList<GlideAction> batch) => batch.Any(a => a switch
     {
-        GlideAction.Move => false,
+        GlideAction.Move or GlideAction.LetGo or GlideAction.Hold { Keep: true } => false,
         GlideAction.Key k => !k.Combos.All(c => c.Key == "c" && c.Modifiers is [KeyModifier.Control]),
         _ => a.TouchesUI,
     });

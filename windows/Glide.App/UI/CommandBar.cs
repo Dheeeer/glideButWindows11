@@ -26,7 +26,7 @@ internal sealed class CommandBar : Window, IAgentUI
     public Func<string>? CurrentModel;
     /// Leaves a company out of the AI menu, or puts it back.
     public Action<string, bool>? OnHideCompany;
-    public Action? OnCancelVoice;
+    public Action? OnCancelVoice, OnOpenMemory;
     /// A question appeared, or is gone.
     public Action<bool>? OnQuestion;
     /// Seconds to wait after an answer given with the mouse; 0 = don't.
@@ -53,7 +53,7 @@ internal sealed class CommandBar : Window, IAgentUI
     private readonly TextBox field;
     private readonly TextBlock placeholder, headline, elapsed, confirmLabel, errorLabel, footnote, glyph;
     private readonly System.Windows.Controls.Image picture;
-    private readonly Button iconButton, mic, stop, model, thoughts;
+    private readonly Button iconButton, mic, stop, model, thoughts, memory;
     private readonly Button yes, no;
     private readonly StackPanel answers;
     private readonly StackPanel conversation, confirmPanel, errorPanel, footer;
@@ -133,8 +133,12 @@ internal sealed class CommandBar : Window, IAgentUI
         thoughts = BarButton(new TextBlock { Text = "Open thought process", FontSize = 12, Margin = new(8, 0, 8, 0) }, "Open thought process", () => OnOpenThoughts?.Invoke());
         thoughts.Width = double.NaN;
         thoughts.Height = 26;
+        memory = BarButton(new TextBlock { Text = "Memory", FontSize = 12, Margin = new(8, 0, 8, 0) }, "Open memory", () => OnOpenMemory?.Invoke());
+        memory.Width = double.NaN;
+        memory.Height = 26;
         Dock(footerRow, model, System.Windows.Controls.Dock.Right);
         Dock(footerRow, thoughts, System.Windows.Controls.Dock.Right);
+        Dock(footerRow, memory, System.Windows.Controls.Dock.Right);
         footerRow.Children.Add(footnote);
         footer.Children.Add(footerRow);
 
@@ -569,7 +573,7 @@ internal sealed class CommandBar : Window, IAgentUI
         Foreground = field.Foreground = field.CaretBrush = headline.Foreground = Theme.Text;
         placeholder.Foreground = elapsed.Foreground = footnote.Foreground = Theme.Muted;
         foreach (var b in bars) b.Fill = Theme.Accent;
-        foreach (var b in new[] { iconButton, mic, stop, model, thoughts }) Paint(b);
+        foreach (var b in new[] { iconButton, mic, stop, model, thoughts, memory }) Paint(b);
         ((TextBlock)mic.Content).Foreground = listening ? Theme.Accent : Theme.Text;
 
         bool close = hover && !HasPendingConfirmation;

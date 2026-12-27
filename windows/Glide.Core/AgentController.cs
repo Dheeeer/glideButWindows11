@@ -62,6 +62,9 @@ public sealed class AgentController : IActionExecutorDelegate
     private readonly StreamingActionParser parser = new();
     private TurnState turn = new();
 
+    /// The latest instruction came from the microphone.
+    private bool spoken;
+
     // Conversation state
     private int conversationTurns, contextTokens;
     private bool lastTaskHitStepLimit, needsRestart;
@@ -81,6 +84,8 @@ public sealed class AgentController : IActionExecutorDelegate
     /// The app that would get an instant command's keys (null when unknown or Glide itself is in front).
     public Func<string?> FrontmostAppId { get; set; } = () => null;
     public Func<bool> FrontmostIsSelf { get; set; } = () => false;
+    /// The list of what the user asked to remember, for the start of a task ("" = nothing).
+    public Func<string> Memories { get; set; } = () => "";
     /// Finds the CLI off the UI thread; returns whether it was found.
     public Func<AgentSettings, Task<bool>> LocateCli { get; set; } = _ => Task.FromResult(false);
 
@@ -119,6 +124,7 @@ public sealed class AgentController : IActionExecutorDelegate
     {
         string text = instruction.Trim();
         if (text.Length == 0) return;
+        spoken = source == InputSource.Voice;
         if (Phase.IsBusy) Steer(text); else StartTask(text);
     }
 
@@ -594,12 +600,12 @@ public sealed class AgentController : IActionExecutorDelegate
             case Outgoing.Task:
                 if (unsentTaskInstruction is null) return;
                 lastScreenFingerprint = ScreenFingerprint.Of(observation);
-                text = TurnMessage.Task(unsentTaskInstruction, ScreenText(observation, executor.TakeFeedback(), true));
+                text = TurnMessage.Task(unsentTaskInstruction, ScreenText(observation, executor.TakeFeedback(), true), spoken, Memories());
                 break;
             case Outgoing.Steer:
                 if (pendingSteer is null) return;
                 lastScreenFingerprint = ScreenFingerprint.Of(observation);
-                text = TurnMessage.Steer(pendingSteer, ScreenText(observation, executor.TakeFeedback(), true));
+                text = TurnMessage.Steer(pendingSteer, ScreenText(observation, executor.TakeFeedback(), true), spoken);
                 break;
             case Outgoing.Continuation c:
                 // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
@@ -780,6 +786,7 @@ public sealed class AgentController : IActionExecutorDelegate
     private void Enqueue(GlideAction action)
     {
         turn.HadValidOutput = true;
+        if (action is GlideAction.Recall) turn.SawLook = true; // its answer comes with the next screen
         if (batchFailure is not null)
         {
             executor.Enqueue(action); // The executor drops it and reports it with the rest of the batch.
@@ -959,6 +966,7 @@ public sealed class AgentController : IActionExecutorDelegate
     /// Ends the task. Leftover feedback is dropped so it can't reach an unrelated next task, unless "keep going" continues it.
     private void FinishTask(bool keepFeedback = false)
     {
+        executor.ReleaseKept();
         Trace?.End("Done");
         if (!keepFeedback) executor.TakeFeedback();
         executor.IsPaused = false;
@@ -987,6 +995,7 @@ public sealed class AgentController : IActionExecutorDelegate
 
     private void EndTaskWithError(string message)
     {
+        executor.ReleaseKept();
         generation++;
         CancelLook();
         executor.CancelAll();
