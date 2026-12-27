@@ -6,8 +6,8 @@
 <button id=tick style="left:320px;top:20px;width:110px;height:60px">Tick</button>
 <button id=lock style="left:460px;top:20px;width:110px;height:60px">Lock</button>
 <div id=pad><div role=button aria-label="Begin" style="left:10px;top:210px">Begin</div><div role=button aria-label="Corner" style="left:180px;top:10px">Corner</div><div role=button aria-label="Finish" style="left:350px;top:210px">Finish</div></div>
-<input readonly aria-label="Dropped" id=dropped style="top:120px"><input readonly aria-label="Held" id=held style="top:160px"><input readonly aria-label="Ticks" id=ticks style="top:200px">
-<input readonly aria-label="Drawn" id=drawn style="top:240px"><input readonly aria-label="Turned" id=turned style="top:280px"><input readonly aria-label="Locked hold" id=both style="top:320px">
+<input readonly aria-label="Dropped" id=dropped style="top:120px"><input readonly aria-label="Held" id=held style="top:160px"><input readonly aria-label="Shifted" id=ticks style="top:200px">
+<input readonly aria-label="Drawn" id=drawn style="top:240px"><input readonly aria-label="Turned" id=turned style="top:280px"><input readonly aria-label="Both" id=both style="top:320px">
 <script>
 let drops=0,t=0,pts=[],x=0,y=0,keys=new Set(),d=0
 const $=i=>document.getElementById(i)

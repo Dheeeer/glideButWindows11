@@ -1,5 +1,12 @@
 # Changes in Wlide
 
+## 0.4.0
+- **Memory:** say "remember what windows I have open", and later "open my windows from yesterday". It also keeps notes, such as where your work folder is. Open **Memory** in the bar to read, pin or delete them. Old ones are deleted above a limit you set, after asking you.
+- **Better dragging:** slower and smoother, along several points for drawing, and it tells the AI when nothing seems to have moved. It also works with swapped mouse buttons now.
+- **Holding the mouse:** the AI can hold a mouse button, also together with keys, and turn the view in games.
+- **Keys stay down between steps** when the AI wants that, such as Shift to sneak. They are let go when the task ends, you take over, or another window comes up.
+- **App names by voice:** Wlide knows the names of your apps, so "open Discord" is heard right more often. Add your own words in Settings, under Voice.
+
 ## 0.3.0
 - **Wake phrases:** say "Hey Wlide" or "Okay Wlide" to start talking. Off until you turn it on in Settings, under Voice, where you can change the phrases. All of it happens on your PC.
 - **Countdown:** after you click yes or no, Wlide waits 3 seconds so you can let go of the mouse. Change or turn it off in Settings.
