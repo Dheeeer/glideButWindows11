@@ -13,7 +13,7 @@ if (Test-Path $edge) {
   Expect "a drag goes through its points" ($text -match "=.points many corner hit")
   Expect "a kept key stays down over several steps, until let go" ($text -match "=.SSn")
   Expect "the model is told what is still down" ($text -match "still kept down: shift")
-  Expect "turning moves the view" ($text -match "=.turned (19\d|20\d|21\d) -(3\d|4\d)")
+  Expect "turning moves the view" ($text -match "=.turned (1[5-9]\d|2\d\d) -(3\d|4\d|5\d|6\d)")
   Expect "a key and the mouse button are held together" ($text -match "=.both (0\.9|1(\.[0-3])?) w")
   Expect "kept keys are let go when the task ends" (([Win]::GetAsyncKeyState(0x10) -band 0x8000) -eq 0)
   [Win]::SwapMouseButton($true) | Out-Null

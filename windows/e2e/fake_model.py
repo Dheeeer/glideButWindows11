@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 port, script_path, log_path = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 replies = json.load(open(script_path, encoding="utf-8"))
 step = 0
+seen = ""  # every screen so far: a later one may list only what changed
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -13,16 +14,17 @@ class Handler(BaseHTTPRequestHandler):
         body = b'{"data":[{"id":"scripted"}]}'
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
-        global step
+        global step, seen
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         last = request["messages"][-1]["content"]
         text = last if isinstance(last, str) else "\n".join(p.get("text", "[image]") for p in last)
+        seen += text
         reply = replies[min(step, len(replies) - 1)]
         step += 1
         # {id:some label} becomes the element id the screen gives that label.
         def find(m):
-            hit = re.search(r"#(\d+) [\w-]+ \"[^\"]*" + m.group(1) + r"[^\"]*\"", text, re.I)
-            return hit.group(1) if hit else "0"
+            hits = re.findall(r"#(\d+) [\w-]+ \"[^\"]*" + m.group(1) + r"[^\"]*\"", text, re.I)[:1] or re.findall(r"#(\d+) [\w-]+ \"[^\"]*" + m.group(1) + r"[^\"]*\"", seen, re.I)[-1:]
+            return hits[0] if hits else "0"
         reply = re.sub(r"\{id:([^}]+)\}", find, reply)
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(f"===== request {step}\n{text}\n----- reply\n{reply}\n\n")

@@ -175,9 +175,9 @@ function Heard($file, $more, $wake = $true) {
 }
 
 # Names of apps, said aloud.
-$names = "Discord,Minecraft,Minecraft Launcher,Spotify,Roblox,Steam,Notepad,Google Chrome,OBS Studio,File Explorer,Settings,Calculator,Paint,Valorant,Fortnite,Visual Studio Code"
+$names = "Discord,Minecraft,Minecraft Launcher,Spotify,Roblox,Steam,Notepad,Google Chrome,OBS Studio,File Explorer,Settings,Calculator,Paint,Valorant,Fortnite,Visual Studio Code,Modrinth,Blockbench,Krita,Vencord,Overwolf"
 $k = 0
-foreach ($c in @(@("Open discord", "Discord"), @("Open minecraft", "Minecraft"), @("Switch to spotify", "Spotify"), @("Close roblox please", "Roblox"), @("Open valorant", "Valorant"), @("Launch fortnite", "Fortnite"), @("Open the file on my desktop", "file on my desktop"), @("Write a letter to my friend", "letter to my friend"))) {
+foreach ($c in @(@("Open discord", "Discord"), @("Open minecraft", "Minecraft"), @("Switch to spotify", "Spotify"), @("Close roblox please", "Roblox"), @("Open valorant", "Valorant"), @("Launch fortnite", "Fortnite"), @("Open modrinth", "Modrinth"), @("Open blockbench", "Blockbench"), @("Close krita", "Krita"), @("Open vencord", "Vencord"), @("Launch overwolf", "Overwolf"), @("Open the file on my desktop", "file on my desktop"), @("Write a letter to my friend", "letter to my friend"))) {
   $f = "$Out\name$((++$k)).wav"; Say-File $c[0] $f
   $text = Heard $f "--names `"$names`"" $false; $bare = Heard $f "" $false; Write-Host "HEARD '$($c[0])' $text (without the names: $bare)"
   Expect "hears: $($c[0])" ($text -match "=> .*$($c[1])")
